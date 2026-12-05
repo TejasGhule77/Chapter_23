@@ -84,6 +84,10 @@
     .c23-small-btn.outline { background: transparent; color: var(--ink); }
     .c23-small-btn.outline:hover { background: var(--ink); color: white; }
     .c23-badge-unread { background: var(--wine); color: white; font-size: 9px; padding: 2px 5px; border-radius: 9px; margin-left: 6px; vertical-align: middle; }
+    @media (max-width: 768px) {
+      .c23-tab-btn, .c23-small-btn { min-height: 44px; display: inline-flex; align-items: center; }
+      .c23-input-group input, .c23-input-group select, .c23-input-group textarea { font-size: 16px; min-height: 44px; }
+    }
   `;
   document.head.appendChild(styleTag);
 
@@ -147,8 +151,11 @@
 
   // Modal helpers
   function openCustomModal(contentMarkup, sizeClass = "") {
+    if (modalEl) {
+      modalEl.classList.remove("edition-open");
+    }
     if (modalDialogEl) {
-      modalDialogEl.classList.remove("wide", "large");
+      modalDialogEl.classList.remove("wide", "large", "edition-dialog");
       if (sizeClass) modalDialogEl.classList.add(sizeClass);
     }
     if (window.openModal) {
@@ -2040,12 +2047,27 @@
 
   // Hook existing enquiry trigger buttons across index.html
   document.querySelectorAll(".enquire").forEach((b) => {
-    b.onclick = () => handleEnquiry(b.dataset.pack);
+    b.onclick = (e) => {
+      e.stopPropagation();
+      handleEnquiry(b.dataset.pack);
+    };
   });
 
   const startEnquiryBtn = document.getElementById("startEnquiry");
   if (startEnquiryBtn) {
     startEnquiryBtn.onclick = () => handleEnquiry("Personalized Edition");
+  }
+
+  // Hook edition detail modal enquire button to live enquiry flow
+  const originalShowEditionDetail = window.showEditionDetail;
+  if (originalShowEditionDetail) {
+    window.showEditionDetail = function (pack) {
+      originalShowEditionDetail(pack);
+      const edBtn = document.getElementById("editionEnquireBtn");
+      if (edBtn) {
+        edBtn.onclick = () => handleEnquiry(pack);
+      }
+    };
   }
 
   // Hook magazine cover preview modal inquiry button
