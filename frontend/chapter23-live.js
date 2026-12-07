@@ -17,10 +17,13 @@
 
   const cfg = window.CHAPTER23_CONFIG || {};
   const API_BASE = (cfg.apiBaseUrl || "/api").replace(/\/$/, "");
+  const API_ORIGIN = API_BASE.startsWith("http") ? API_BASE.replace(/\/api$/, "") : "";
+  const FIXED_DELIVERY_CHARGE = 90;
 
   // DOM Elements
   const adminBtn = document.getElementById("adminBtn");
   const accountBtn = document.getElementById("accountBtn");
+  const cartBtn = document.getElementById("cartBtn");
   const modalEl = document.getElementById("modal");
   const modalBodyEl = document.getElementById("modalBody");
   const modalDialogEl = modalEl ? modalEl.querySelector(".dialog") : null;
@@ -29,6 +32,26 @@
   let currentUser = null;
   let isAdmin = false;
   let authToken = localStorage.getItem("c23_auth_token") || null;
+  let catalogProducts = [
+    { slug: "classic-chapter", name: "Classic Chapter", title: "The Classic Chapter", subtitle: "01 / THE ENTRY EDITION", price: 499, description: "Personalized magazine, numbered Chapter Card and digital edition.", image: "/public/images/classic-magazine.webp" },
+    { slug: "love-archive", name: "Love Archive", title: "The Love Archive", subtitle: "02 / THE SIGNATURE EDITION", price: 799, description: "Personalized magazine, sealed letter, photo strip and ribbon-wrapped presentation.", image: "/public/images/love-magazine.webp" },
+    { slug: "heirloom-box", name: "Heirloom Box", title: "The Heirloom Box", subtitle: "03 / THE COLLECTOR'S EDITION", price: 1299, description: "Long-form magazine, personal letter, memory ticket, future envelope, bookmark and gift packaging.", image: "/public/images/heirloom-magazine.webp" },
+  ];
+  let cart = [];
+  try {
+    cart = JSON.parse(localStorage.getItem("c23_cart") || "[]");
+    if (!Array.isArray(cart)) cart = [];
+  } catch {
+    cart = [];
+  }
+  let autoPopupTimer = null;
+
+  function resolveAssetUrl(url) {
+    if (!url) return "";
+    if (url.startsWith("http") || url.startsWith("data:") || url.startsWith("blob:")) return url;
+    if (url.startsWith("/uploads/") && API_ORIGIN) return `${API_ORIGIN}${url}`;
+    return url;
+  }
 
   // HTML Escape helper
   const esc = (v) =>
@@ -84,9 +107,23 @@
     .c23-small-btn.outline { background: transparent; color: var(--ink); }
     .c23-small-btn.outline:hover { background: var(--ink); color: white; }
     .c23-badge-unread { background: var(--wine); color: white; font-size: 9px; padding: 2px 5px; border-radius: 9px; margin-left: 6px; vertical-align: middle; }
+    .c23-tracker { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; margin: 16px 0; }
+    .c23-step { border: 1px solid var(--line); padding: 10px 8px; background: #faf8f4; text-align: center; font-size: 10px; line-height: 1.3; font-family: 'DM Mono', monospace; color: var(--grey); }
+    .c23-step.done { border-color: #236928; background: #eef6ee; color: #1e6b26; }
+    .c23-step.active { border-color: var(--wine); background: #f9f0f2; color: var(--wine); font-weight: 700; }
+    .c23-step.rejected { border-color: #a33245; background: #fbeff1; color: #a33245; font-weight: 700; }
+    .c23-qr-box { display: grid; grid-template-columns: 230px 1fr; gap: 20px; align-items: center; background: white; border: 1px solid var(--wine); padding: 20px; margin-top: 14px; }
+    .c23-qr-img { width: 100%; max-width: 230px; height: auto; border: 1px solid var(--line); background: white; }
+    .c23-toast { position: fixed; bottom: 24px; right: 24px; background: var(--ink); color: white; padding: 14px 20px; font-size: 12px; font-family: 'DM Mono', monospace; letter-spacing: 0.08em; z-index: 90; border-left: 4px solid var(--wine); box-shadow: 0 10px 26px #00000033; max-width: 90vw; }
+    .c23-star-picker { display: inline-flex; gap: 6px; }
+    .c23-star-btn { background: white; border: 1px solid var(--line); padding: 8px 12px; font-size: 18px; color: var(--grey); cursor: pointer; min-height: 44px; min-width: 44px; }
+    .c23-star-btn.selected { color: var(--wine); border-color: var(--wine); background: #f9f0f2; }
     @media (max-width: 768px) {
       .c23-tab-btn, .c23-small-btn { min-height: 44px; display: inline-flex; align-items: center; }
       .c23-input-group input, .c23-input-group select, .c23-input-group textarea { font-size: 16px; min-height: 44px; }
+      .c23-qr-box { grid-template-columns: 1fr; text-align: center; }
+      .c23-qr-img { margin: 0 auto; }
+      .c23-tracker { grid-template-columns: repeat(2, 1fr); }
     }
   `;
   document.head.appendChild(styleTag);
@@ -194,17 +231,192 @@
 
   // Session bootstrap / verification
   async function refreshSession() {
-    const { data, error } = await api("/auth/me");
+    const { data } = await api("/auth/me");
     if (data && data.user) {
       currentUser = data.user;
       isAdmin = currentUser.role === "admin";
+      if (autoPopupTimer) {
+        clearTimeout(autoPopupTimer);
+        autoPopupTimer = null;
+      }
     } else {
       currentUser = null;
       isAdmin = false;
       authToken = null;
       localStorage.removeItem("c23_auth_token");
+      scheduleAutoAuthPopup();
     }
     updateHeaderState();
+  }
+
+  function showToast(message) {
+    const existing = document.querySelector(".c23-toast");
+    if (existing) existing.remove();
+    const t = document.createElement("div");
+    t.className = "c23-toast";
+    t.textContent = message;
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), 3500);
+  }
+
+  function openLightboxImage(url, caption = "Chapter 23 Preview") {
+    openCustomModal(`
+      <span class="micro">CHAPTER 23 / IMAGE VIEWER</span>
+      <h3 style="font-family:'Instrument Serif',Georgia,serif;font-size:28px;font-weight:normal;margin:6px 0 14px;">${esc(caption)}</h3>
+      <div style="text-align:center;background:white;border:1px solid var(--line);padding:12px;">
+        <img src="${esc(resolveAssetUrl(url))}" alt="${esc(caption)}" style="max-width:100%;max-height:72vh;width:auto;height:auto;margin:0 auto;display:block;">
+      </div>
+    `, "wide");
+  }
+
+  // ==========================================
+  // 30-SECOND AUTOMATIC SIGN-IN POPUP
+  // ==========================================
+
+  function scheduleAutoAuthPopup() {
+    if (currentUser) return;
+    if (sessionStorage.getItem("c23_auth_popup_dismissed") === "1") return;
+    if (autoPopupTimer) return;
+
+    autoPopupTimer = setTimeout(() => {
+      autoPopupTimer = null;
+      if (currentUser) return;
+      if (sessionStorage.getItem("c23_auth_popup_dismissed") === "1") return;
+
+      // Never interrupt if user already has a modal open (cart, checkout, edition, auth)
+      if (modalEl && modalEl.classList.contains("open")) {
+        autoPopupTimer = setTimeout(() => {
+          autoPopupTimer = null;
+          if (!currentUser && sessionStorage.getItem("c23_auth_popup_dismissed") !== "1" && modalEl && !modalEl.classList.contains("open")) {
+            showAutoAuthPopup("login");
+          }
+        }, 12000);
+        return;
+      }
+
+      showAutoAuthPopup("login");
+    }, 30000);
+  }
+
+  function dismissAutoPopup() {
+    sessionStorage.setItem("c23_auth_popup_dismissed", "1");
+    if (window.closeModal) window.closeModal();
+  }
+
+  function showAutoAuthPopup(defaultTab = "login") {
+    const isRegister = defaultTab === "register";
+    openCustomModal(`
+      <span class="micro" style="color:var(--wine);">CHAPTER 23 · THE MEMORY HOUSE</span>
+      <h2>Welcome to Chapter23!</h2>
+      <p style="margin-bottom:16px;">Sign in to explore our collections and enjoy a better shopping experience.</p>
+
+      <div class="c23-tab-bar" style="margin-top:0;">
+        <button class="c23-tab-btn ${!isRegister ? "active" : ""}" id="autoTabSignIn">Sign In</button>
+        <button class="c23-tab-btn ${isRegister ? "active" : ""}" id="autoTabRegister">Register</button>
+      </div>
+
+      <div>
+        ${
+          isRegister
+            ? `<div class="c23-input-group"><label>Full Name</label><input id="autoRegName" type="text" placeholder="Your full name"></div>`
+            : ""
+        }
+        <div class="c23-input-group"><label>Email Address</label><input id="autoAuthEmail" type="email" placeholder="you@example.com"></div>
+        <div class="c23-input-group"><label>Password</label><input id="autoAuthPass" type="password" placeholder="Minimum 8 characters"></div>
+        ${
+          isRegister
+            ? `<div class="c23-input-group"><label>Confirm Password</label><input id="autoRegConfirm" type="password" placeholder="Repeat password"></div>`
+            : ""
+        }
+        <button class="btn" id="autoAuthSubmit" style="width:100%;justify-content:center;">
+          ${isRegister ? "Create Account & Continue ↗" : "Sign In to Chapter23 ↗"}
+        </button>
+        <button class="btn outline" id="autoBrowseBtn" style="width:100%;justify-content:center;margin-top:10px;" type="button">
+          Continue browsing without signing in
+        </button>
+        <div id="liveNotice"></div>
+      </div>
+    `);
+
+    const closeBtn = document.getElementById("closeModal");
+    if (closeBtn) {
+      const origClose = closeBtn.onclick;
+      closeBtn.onclick = () => {
+        sessionStorage.setItem("c23_auth_popup_dismissed", "1");
+        if (origClose) origClose();
+        else if (window.closeModal) window.closeModal();
+      };
+    }
+
+    document.getElementById("autoTabSignIn").onclick = () => showAutoAuthPopup("login");
+    document.getElementById("autoTabRegister").onclick = () => showAutoAuthPopup("register");
+    document.getElementById("autoBrowseBtn").onclick = dismissAutoPopup;
+
+    document.getElementById("autoAuthSubmit").onclick = async () => {
+      const email = (document.getElementById("autoAuthEmail")?.value || "").trim();
+      const password = document.getElementById("autoAuthPass")?.value || "";
+      if (!email || password.length < 8) {
+        return setNotice("Enter a valid email and a password of at least 8 characters.", true);
+      }
+
+      const btn = document.getElementById("autoAuthSubmit");
+      btn.disabled = true;
+      btn.textContent = "Please wait…";
+
+      if (isRegister) {
+        const name = (document.getElementById("autoRegName")?.value || "").trim();
+        const confirmPassword = document.getElementById("autoRegConfirm")?.value || "";
+        if (!name) {
+          btn.disabled = false;
+          btn.textContent = "Create Account & Continue ↗";
+          return setNotice("Please enter your full name.", true);
+        }
+        if (password !== confirmPassword) {
+          btn.disabled = false;
+          btn.textContent = "Create Account & Continue ↗";
+          return setNotice("Passwords do not match.", true);
+        }
+        const { data, error } = await api("/auth/register", {
+          method: "POST",
+          body: JSON.stringify({ name, email, password, confirmPassword }),
+        });
+        if (error) {
+          btn.disabled = false;
+          btn.textContent = "Create Account & Continue ↗";
+          return setNotice(error, true);
+        }
+        if (data?.token) {
+          authToken = data.token;
+          localStorage.setItem("c23_auth_token", authToken);
+          currentUser = data.user;
+          isAdmin = currentUser.role === "admin";
+          sessionStorage.setItem("c23_auth_popup_dismissed", "1");
+          updateHeaderState();
+          showToast(`Welcome to Chapter 23, ${currentUser.name}!`);
+          if (window.closeModal) window.closeModal();
+        }
+      } else {
+        const { data, error } = await api("/auth/login", {
+          method: "POST",
+          body: JSON.stringify({ email, password }),
+        });
+        if (error) {
+          btn.disabled = false;
+          btn.textContent = "Sign In to Chapter23 ↗";
+          return setNotice(error, true);
+        }
+        if (data?.token) {
+          authToken = data.token;
+          localStorage.setItem("c23_auth_token", authToken);
+          currentUser = data.user;
+          isAdmin = currentUser.role === "admin";
+          sessionStorage.setItem("c23_auth_popup_dismissed", "1");
+          updateHeaderState();
+          showToast(`Welcome back, ${currentUser.name}!`);
+          if (window.closeModal) window.closeModal();
+        }
+      }
+    };
   }
 
   // ==========================================
@@ -442,15 +654,18 @@
         year: "numeric",
       });
 
+      const currentLabel = o.orderStatus || o.status;
       html += `
         <div class="c23-card" style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:16px;">
           <div style="flex:1;min-width:240px;">
             <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
-              <span class="c23-status-badge ${getBadgeClass(o.status)}">${esc(o.status)}</span>
+              <span class="c23-status-badge ${getBadgeClass(currentLabel)}">${esc(currentLabel)}</span>
               <span class="c23-status-badge ${getBadgeClass(o.paymentStatus)}">Payment: ${esc(o.paymentStatus)}</span>
             </div>
             <h3 style="margin:0 0 4px;font-size:24px;">${esc(o.edition)}</h3>
-            <p style="margin:0 0 8px;font-size:13px;color:var(--grey);">Occasion: <strong>${esc(o.occasion)}</strong> · Ordered: ${dateStr}</p>
+            <p style="margin:0 0 8px;font-size:13px;color:var(--grey);">
+              ${o.finalAmount > 0 ? `Total: <strong>₹${o.finalAmount}</strong> · ` : ""}Occasion: <strong>${esc(o.occasion)}</strong> · Ordered: ${dateStr}
+            </p>
             ${
               o.notes
                 ? `<p style="margin:0;font-size:12px;color:#555;font-style:italic;">"${esc(o.notes)}"`
@@ -459,7 +674,7 @@
           </div>
           <div style="display:flex;flex-direction:column;gap:8px;align-items:flex-end;">
             <button class="btn c23-order-detail-btn" data-id="${o._id}" style="padding:10px 16px;font-size:10px;">
-              Manage Edition & Media ↗
+              ${o.qrPayment && o.paymentStatus !== "Paid" && o.paymentStatus !== "Payment Approved" ? "Pay via QR & Manage ↗" : "Track Order & Media ↗"}
             </button>
           </div>
         </div>
@@ -500,23 +715,183 @@
     const photos = photosRes.data || [];
     const availableSlots = slotsRes.data || [];
     const interview = order.interviewId;
+    const currentOrderStatus = order.orderStatus || order.status;
+    const isRejected =
+      currentOrderStatus === "Cancelled / Rejected" ||
+      currentOrderStatus === "Cancelled" ||
+      order.status === "Cancelled" ||
+      order.status === "Cancelled / Rejected";
+
+    const TRACKING_STEPS = [
+      "Order Placed",
+      "Pending Admin Confirmation",
+      "Order Confirmed",
+      "Payment Pending",
+      "Payment Verification Pending",
+      "Payment Approved",
+      "Processing",
+      "Shipped",
+      "Delivered",
+    ];
+
+    function getStepIndex(o) {
+      const st = o.orderStatus || o.status;
+      const pay = o.paymentStatus;
+      if (st === "Delivered" || st === "Completed") return 8;
+      if (st === "Shipped") return 7;
+      if (st === "Processing" || st === "In Production") return 6;
+      if (pay === "Paid" || pay === "Payment Approved" || st === "Payment Approved") return 5;
+      if (pay === "Payment Verification Pending" || st === "Payment Verification Pending") return 4;
+      if (st === "Payment Pending" || (o.isConfirmedForPayment && st === "Order Confirmed")) return 3;
+      if (st === "Order Confirmed" || st === "Confirmed") return 2;
+      if (st === "Pending Admin Confirmation" || st === "Requested" || st === "Under Review") return 1;
+      return 0;
+    }
+
+    const activeStepIdx = getStepIndex(order);
+    const trackerHtml = isRejected
+      ? `<div class="c23-step rejected" style="grid-column:1 / -1;">✕ Cancelled / Rejected</div>`
+      : TRACKING_STEPS.map((step, idx) => {
+          const cls = idx < activeStepIdx ? "done" : idx === activeStepIdx ? "active" : "";
+          return `<div class="c23-step ${cls}">${idx < activeStepIdx ? "✓ " : ""}${esc(step)}</div>`;
+        }).join("");
 
     let content = `
       <div style="border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:20px;">
         <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
-          <span class="c23-status-badge ${getBadgeClass(order.status)}">${esc(order.status)}</span>
+          <span class="c23-status-badge ${getBadgeClass(currentOrderStatus)}">${esc(currentOrderStatus)}</span>
           <span class="c23-status-badge ${getBadgeClass(order.paymentStatus)}">Payment: ${esc(order.paymentStatus)}</span>
-          <span class="micro" style="margin-left:auto;">ID: ${esc(order._id.slice(-8).toUpperCase())}</span>
+          <span class="micro" style="margin-left:auto;">ORDER ID: ${esc(order._id.slice(-8).toUpperCase())}</span>
         </div>
         <h2 style="margin:4px 0 6px;">${esc(order.edition)}</h2>
         <p style="margin:0;font-size:13px;color:var(--grey);">Occasion: <strong>${esc(order.occasion)}</strong> · Recipient: ${esc(order.customerName)}</p>
       </div>
+
+      <!-- ORDER PROGRESS TRACKER -->
+      <div class="c23-card">
+        <span class="micro" style="color:var(--wine);">LIVE ORDER TRACKING</span>
+        <h3 style="margin-top:4px;">Order Progress</h3>
+        <div class="c23-tracker">${trackerHtml}</div>
+      </div>
+
+      <!-- ORDER SUMMARY & QR PAYMENT SECTION -->
+      <div class="c23-card">
+        <span class="micro" style="color:var(--wine);">ORDER BILLING &amp; UPI QR PAYMENT</span>
+        <h3 style="margin-top:4px;">Order Summary &amp; Payment</h3>
+        <p style="margin:0 0 10px;font-size:13px;"><strong>Order ID:</strong> ${esc(order._id)}</p>
+        ${
+          Array.isArray(order.products) && order.products.length > 0
+            ? `
+            <div class="c23-table-wrap" style="margin:10px 0 14px;">
+              <table class="c23-table">
+                <thead><tr><th>Product</th><th>Qty</th><th>Unit Price</th><th>Subtotal</th></tr></thead>
+                <tbody>
+                  ${order.products
+                    .map(
+                      (p) =>
+                        `<tr><td><strong>${esc(p.name)}</strong></td><td>${p.quantity}</td><td>₹${p.price}</td><td>₹${p.lineTotal}</td></tr>`
+                    )
+                    .join("")}
+                </tbody>
+              </table>
+            </div>`
+            : `<p style="font-size:13px;margin:0 0 10px;"><strong>Edition:</strong> ${esc(order.edition)}</p>`
+        }
+        ${
+          order.deliveryAddress && order.deliveryAddress.addressLine
+            ? `<p style="font-size:12px;color:var(--grey);margin:8px 0 12px;"><strong>Delivery Address:</strong> ${esc(order.deliveryAddress.fullName)}, ${esc(order.deliveryAddress.addressLine)}, ${esc(order.deliveryAddress.city)}, ${esc(order.deliveryAddress.state)} — ${esc(order.deliveryAddress.pinCode)} · Mobile: ${esc(order.deliveryAddress.mobileNumber)}</p>`
+            : ""
+        }
+        ${
+          order.finalAmount > 0
+            ? `
+            <div style="border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:12px 0;margin:12px 0;font-size:13px;">
+              <div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span>Product Subtotal</span><span>₹${order.productSubtotal}</span></div>
+              <div style="display:flex;justify-content:space-between;margin-bottom:6px;"><span>Delivery Charge (Fixed)</span><span>₹${order.deliveryCharge ?? 90}</span></div>
+              <div style="display:flex;justify-content:space-between;font-size:16px;font-weight:700;color:var(--wine);"><span>FINAL PAYABLE AMOUNT</span><span>₹${order.finalAmount}</span></div>
+            </div>`
+            : ""
+        }
     `;
+
+    if (isRejected) {
+      content += `
+        <div class="c23-notice-banner" style="border-color:#a33245;background:#fbeff1;color:#a33245;">
+          <strong>Order Cancelled / Rejected:</strong> Payment is disabled for this order.
+        </div>`;
+    } else if (!order.qrPayment) {
+      content += `
+        <div class="c23-notice-banner">
+          <strong>Status: Pending Admin Confirmation</strong><br>
+          Your order is awaiting confirmation from our team. The official UPI Payment QR code will become available here right after admin confirmation.
+        </div>`;
+    } else if (order.paymentStatus === "Paid" || order.paymentStatus === "Payment Approved") {
+      content += `
+        <div class="c23-notice-banner" style="border-color:#236928;background:#eef6ee;color:#1e6b26;">
+          <strong>✓ Payment Approved &amp; Verified!</strong> Thank you—your payment has been approved and your order is moving forward.
+        </div>`;
+    } else {
+      const latestPay = order.latestPayment;
+      content += `
+        <div class="c23-qr-box">
+          <div>
+            <img src="${esc(resolveAssetUrl(order.qrPayment.qrImageUrl))}" alt="Chapter 23 Official UPI Payment QR Code" class="c23-qr-img">
+          </div>
+          <div>
+            <span class="micro" style="color:var(--wine);">ADMIN CONFIRMED · READY FOR PAYMENT</span>
+            <h4 style="font-family:'Instrument Serif',Georgia,serif;font-size:28px;margin:6px 0 6px;font-weight:normal;">
+              Pay ₹${order.qrPayment.finalAmount || order.finalAmount || "—"}
+            </h4>
+            <p style="font-size:13px;line-height:1.6;margin:0 0 12px;">
+              Scan the QR code using any UPI payment application and pay the exact amount shown above.
+            </p>
+            <div class="c23-btn-row" style="margin-bottom:14px;">
+              <button type="button" class="c23-small-btn" id="enlargeQrBtn">Enlarge QR Code ↗</button>
+              <a href="${esc(resolveAssetUrl(order.qrPayment.qrImageUrl))}" download="Chapter23-Payment-QR.jpg" class="c23-small-btn outline">Download QR Code ↓</a>
+            </div>
+          </div>
+        </div>
+      `;
+
+      if (latestPay && latestPay.paymentStatus === "PAYMENT_VERIFICATION_PENDING") {
+        content += `
+          <div class="c23-notice-banner" style="border-color:#b98e28;background:#fdf8ea;">
+            <strong>⏳ Payment Verification Pending</strong><br>
+            UPI Transaction ID: <strong>${esc(latestPay.transactionId)}</strong><br>
+            <small>Our administrator is verifying your screenshot. Payment status will become PAID once approved.</small>
+          </div>`;
+      } else {
+        if (latestPay && latestPay.paymentStatus === "REJECTED") {
+          content += `
+            <div class="c23-notice-banner" style="border-color:#a33245;background:#fbeff1;color:#a33245;">
+              <strong>Previous Payment Proof Rejected:</strong> ${esc(latestPay.rejectionReason || "Please re-upload valid payment proof.")}
+            </div>`;
+        }
+        content += `
+          <div style="margin-top:16px;padding-top:16px;border-top:1px dashed var(--line);">
+            <h4 style="font-family:'Instrument Serif',Georgia,serif;font-size:22px;margin:0 0 10px;font-weight:normal;">Submit Payment Verification</h4>
+            <div class="c23-grid-2">
+              <div class="c23-input-group">
+                <label>UPI Transaction / Reference ID</label>
+                <input id="payTxnId" placeholder="E.g. 432198765432" maxlength="100">
+              </div>
+              <div class="c23-input-group">
+                <label>Upload Payment Screenshot (JPEG, PNG, WebP)</label>
+                <input id="payScreenshotInput" type="file" accept="image/jpeg,image/png,image/webp">
+              </div>
+            </div>
+            <button type="button" class="btn" id="submitPaymentProofBtn">Submit Payment Details ↗</button>
+            <div id="paymentSubmitNotice"></div>
+          </div>`;
+      }
+    }
+
+    content += `</div>`; // Close billing & QR payment card
 
     // SECTION 1: VIDEO INTERVIEW WORKFLOW
     content += `
       <div class="c23-card">
-        <span class="micro" style="color:var(--wine);">STEP 1 · PERSONALIZED VIDEO INTERVIEW</span>
+        <span class="micro" style="color:var(--wine);">EDITORIAL · PERSONALIZED VIDEO INTERVIEW</span>
         <h3 style="margin-top:4px;">The Editorial Story Conversation</h3>
     `;
 
@@ -626,7 +1001,7 @@
         content += `
           <div class="c23-photo-card">
             <div style="position:relative;margin-bottom:8px;">
-              <img src="${esc(p.url)}" alt="Customer submitted memory" class="c23-photo-thumb" style="max-height:160px;object-fit:cover;">
+              <img src="${esc(resolveAssetUrl(p.url))}" alt="Customer submitted memory" class="c23-photo-thumb" style="max-height:160px;object-fit:cover;">
               <span class="c23-status-badge ${getBadgeClass(p.status)}" style="position:absolute;top:6px;left:6px;">
                 ${esc(p.status)}
               </span>
@@ -689,6 +1064,59 @@
     content += `</div>`; // Close photo card
 
     host.innerHTML = content;
+
+    // Enlarge QR code handler
+    const enlargeQrBtn = document.getElementById("enlargeQrBtn");
+    if (enlargeQrBtn && order.qrPayment) {
+      enlargeQrBtn.onclick = () => {
+        openLightboxImage(
+          order.qrPayment.qrImageUrl,
+          `Official UPI QR — Pay ₹${order.qrPayment.finalAmount || order.finalAmount}`
+        );
+      };
+    }
+
+    // Submit payment proof handler
+    const submitPayBtn = document.getElementById("submitPaymentProofBtn");
+    if (submitPayBtn) {
+      submitPayBtn.onclick = async () => {
+        const txnId = (document.getElementById("payTxnId")?.value || "").trim();
+        const fileInput = document.getElementById("payScreenshotInput");
+        const file = fileInput?.files?.[0];
+        const notice = document.getElementById("paymentSubmitNotice");
+
+        if (!txnId || txnId.length < 4) {
+          if (notice) notice.innerHTML = `<p class="notice" style="color:#a33245;">Please enter your valid UPI Transaction / Reference ID.</p>`;
+          return;
+        }
+        if (!file) {
+          if (notice) notice.innerHTML = `<p class="notice" style="color:#a33245;">Please attach your payment screenshot.</p>`;
+          return;
+        }
+
+        submitPayBtn.disabled = true;
+        submitPayBtn.textContent = "Uploading payment proof…";
+
+        const fd = new FormData();
+        fd.append("transactionId", txnId);
+        fd.append("screenshot", file);
+
+        const { error } = await api(`/payments/${orderId}/submit`, {
+          method: "POST",
+          body: fd,
+        });
+
+        submitPayBtn.disabled = false;
+        submitPayBtn.textContent = "Submit Payment Details ↗";
+
+        if (error) {
+          if (notice) notice.innerHTML = `<p class="notice" style="color:#a33245;">${esc(error)}</p>`;
+        } else {
+          showToast("Payment proof submitted! Status: Payment Verification Pending.");
+          openCustomerOrderDetail(orderId);
+        }
+      };
+    }
 
     // Attach slot booking click handler
     const confirmSlotBtn = document.getElementById("confirmSlotBtn");
@@ -955,6 +1383,9 @@
 
       <div class="c23-tab-bar">
         <button class="c23-tab-btn ${activeTab === "orders" ? "active" : ""}" id="admTabOrders">Orders</button>
+        <button class="c23-tab-btn ${activeTab === "payments" ? "active" : ""}" id="admTabPayments">Payment Verification</button>
+        <button class="c23-tab-btn ${activeTab === "reviews" ? "active" : ""}" id="admTabReviews">Customer Reviews</button>
+        <button class="c23-tab-btn ${activeTab === "products" ? "active" : ""}" id="admTabProducts">Products</button>
         <button class="c23-tab-btn ${activeTab === "customers" ? "active" : ""}" id="admTabCustomers">Customers</button>
         <button class="c23-tab-btn ${activeTab === "interviews" ? "active" : ""}" id="admTabInterviews">Video Interviews</button>
         <button class="c23-tab-btn ${activeTab === "logins" ? "active" : ""}" id="admTabLogins">Sign-in Audit</button>
@@ -969,6 +1400,18 @@
     document.getElementById("admTabOrders").onclick = () => {
       setActiveAdminTab("admTabOrders");
       renderAdminOrdersView();
+    };
+    document.getElementById("admTabPayments").onclick = () => {
+      setActiveAdminTab("admTabPayments");
+      renderAdminPaymentsView();
+    };
+    document.getElementById("admTabReviews").onclick = () => {
+      setActiveAdminTab("admTabReviews");
+      renderAdminReviewsView();
+    };
+    document.getElementById("admTabProducts").onclick = () => {
+      setActiveAdminTab("admTabProducts");
+      renderAdminProductsView();
     };
     document.getElementById("admTabCustomers").onclick = () => {
       setActiveAdminTab("admTabCustomers");
@@ -988,6 +1431,9 @@
 
     // Render active tab
     if (activeTab === "orders") renderAdminOrdersView();
+    else if (activeTab === "payments") renderAdminPaymentsView();
+    else if (activeTab === "reviews") renderAdminReviewsView();
+    else if (activeTab === "products") renderAdminProductsView();
     else if (activeTab === "customers") renderAdminCustomersView();
     else if (activeTab === "interviews") renderAdminInterviewsView();
     else if (activeTab === "logins") renderAdminLoginsView();
@@ -1028,6 +1474,14 @@
         <div class="c23-metric-box">
           <div class="c23-metric-num">${m.pendingPayments}</div>
           <div class="c23-metric-label">Pending Payments</div>
+        </div>
+        <div class="c23-metric-box">
+          <div class="c23-metric-num">${m.pendingPaymentVerifications || 0}</div>
+          <div class="c23-metric-label">Verify Proofs</div>
+        </div>
+        <div class="c23-metric-box">
+          <div class="c23-metric-num">${m.pendingReviews || 0}</div>
+          <div class="c23-metric-label">Pending Reviews</div>
         </div>
         <div class="c23-metric-box">
           <div class="c23-metric-num">${m.upcomingInterviews}</div>
@@ -1084,21 +1538,32 @@
         day: "numeric",
         year: "numeric",
       });
+      const stLabel = o.orderStatus || o.status;
+      const canConfirm = !o.isConfirmedForPayment && stLabel !== "Cancelled / Rejected" && stLabel !== "Cancelled";
       html += `
         <tr data-search="${esc(o.customerName)} ${esc(o.customerEmail)} ${esc(o.edition)} ${esc(o.occasion)}">
           <td>${d}</td>
           <td>
             <strong>${esc(o.customerName)}</strong><br>
             <small style="color:var(--grey);">${esc(o.customerEmail)}</small>
+            ${o.deliveryAddress?.mobileNumber ? `<br><small style="color:var(--grey);">${esc(o.deliveryAddress.mobileNumber)}</small>` : ""}
           </td>
           <td>
-            <strong>${esc(o.edition)}</strong><br>
-            <small style="color:var(--grey);">${esc(o.occasion)}</small>
+            <strong>${esc(o.edition)}</strong>
+            ${o.finalAmount > 0 ? `<br><small style="color:var(--wine);font-weight:600;">₹${o.finalAmount} (incl. ₹${o.deliveryCharge ?? 90} delivery)</small>` : ""}
+            <br><small style="color:var(--grey);">${esc(o.occasion)}</small>
           </td>
-          <td><span class="c23-status-badge ${getBadgeClass(o.status)}">${esc(o.status)}</span></td>
+          <td><span class="c23-status-badge ${getBadgeClass(stLabel)}">${esc(stLabel)}</span></td>
           <td><span class="c23-status-badge ${getBadgeClass(o.paymentStatus)}">${esc(o.paymentStatus)}</span></td>
           <td>
-            <button class="c23-small-btn c23-adm-inspect-order" data-id="${o._id}">Manage Order ↗</button>
+            <div class="c23-btn-row">
+              ${
+                canConfirm
+                  ? `<button class="c23-small-btn c23-adm-quick-confirm" data-id="${o._id}" style="background:#236928;border-color:#236928;">Confirm Order ✓</button>`
+                  : ""
+              }
+              <button class="c23-small-btn c23-adm-inspect-order" data-id="${o._id}">Manage ↗</button>
+            </div>
           </td>
         </tr>
       `;
@@ -1122,6 +1587,21 @@
         });
       };
     }
+
+    view.querySelectorAll(".c23-adm-quick-confirm").forEach((btn) => {
+      btn.onclick = async () => {
+        btn.disabled = true;
+        const { error } = await api(`/orders/${btn.dataset.id}/confirm`, { method: "PATCH" });
+        if (error) {
+          alert(error);
+          btn.disabled = false;
+        } else {
+          showToast("Order confirmed! QR payment unlocked for customer.");
+          loadAdminMetrics();
+          renderAdminOrdersView();
+        }
+      };
+    });
 
     view.querySelectorAll(".c23-adm-inspect-order").forEach((btn) => {
       btn.onclick = () => openAdminOrderInspector(btn.dataset.id);
@@ -1158,6 +1638,16 @@
     const notesData = notesRes.data?.answers || {};
 
     const ORDER_STATUSES = [
+      "Order Placed",
+      "Pending Admin Confirmation",
+      "Order Confirmed",
+      "Payment Pending",
+      "Payment Verification Pending",
+      "Payment Approved",
+      "Processing",
+      "Shipped",
+      "Delivered",
+      "Cancelled / Rejected",
       "Requested",
       "Under Review",
       "Confirmed",
@@ -1167,13 +1657,22 @@
       "Photos Pending",
       "Photos Received",
       "In Production",
-      "Shipped",
       "Completed",
       "Cancelled",
     ];
 
-    const PAYMENT_STATUSES = ["Pending", "Awaiting Verification", "Paid", "Refunded"];
+    const PAYMENT_STATUSES = [
+      "Pending",
+      "Payment Pending",
+      "Payment Verification Pending",
+      "Awaiting Verification",
+      "Paid",
+      "Payment Approved",
+      "Payment Rejected",
+      "Refunded",
+    ];
 
+    const stNow = order.orderStatus || order.status;
     let html = `
       <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:20px;">
         <div>
@@ -1183,23 +1682,52 @@
             Customer: <strong>${esc(order.customerName)}</strong> (${esc(order.customerEmail)}) · Occasion: ${esc(order.occasion)}
           </p>
         </div>
-        <div style="display:flex;gap:8px;align-items:center;">
-          <span class="c23-status-badge ${getBadgeClass(order.status)}">${esc(order.status)}</span>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <span class="c23-status-badge ${getBadgeClass(stNow)}">${esc(stNow)}</span>
           <span class="c23-status-badge ${getBadgeClass(order.paymentStatus)}">${esc(order.paymentStatus)}</span>
         </div>
       </div>
+
+      ${
+        (Array.isArray(order.products) && order.products.length > 0) || (order.deliveryAddress && order.deliveryAddress.addressLine)
+          ? `
+        <div class="c23-card">
+          <span class="micro" style="color:var(--wine);">E-COMMERCE ORDER &amp; DELIVERY DETAILS</span>
+          <div class="c23-grid-2" style="margin-top:10px;">
+            <div>
+              <h4 style="margin:0 0 8px;font-size:14px;">Ordered Products</h4>
+              ${(order.products || []).map((p) => `<p style="margin:0 0 4px;font-size:13px;">${esc(p.name)} × <strong>${p.quantity}</strong> — ₹${p.lineTotal}</p>`).join("")}
+              <p style="margin:8px 0 0;font-size:13px;">Subtotal: ₹${order.productSubtotal} + Delivery: ₹${order.deliveryCharge ?? 90} = <strong style="color:var(--wine);">₹${order.finalAmount}</strong></p>
+            </div>
+            <div>
+              <h4 style="margin:0 0 8px;font-size:14px;">Delivery Address</h4>
+              <p style="margin:0;font-size:13px;line-height:1.6;">
+                ${esc(order.deliveryAddress?.fullName || order.customerName)}<br>
+                Mobile: ${esc(order.deliveryAddress?.mobileNumber || "—")}<br>
+                ${esc(order.deliveryAddress?.addressLine || "—")}<br>
+                ${esc(order.deliveryAddress?.city || "")}, ${esc(order.deliveryAddress?.state || "")} — ${esc(order.deliveryAddress?.pinCode || "")}
+              </p>
+            </div>
+          </div>
+        </div>`
+          : ""
+      }
 
       <div class="c23-grid-2">
         <!-- Column 1: Status Controls & Internal Notes -->
         <div>
           <div class="c23-card">
-            <h3>Update Status & Payment</h3>
+            <h3>Order Approval &amp; Status</h3>
+            <div class="c23-btn-row" style="margin-bottom:16px;">
+              <button type="button" class="c23-small-btn" id="admQuickConfirmBtn" style="background:#236928;border-color:#236928;">Confirm Order (Unlock QR) ✓</button>
+              <button type="button" class="c23-small-btn outline" id="admQuickRejectBtn" style="color:#a33245;border-color:#a33245;">Reject / Cancel Order ✕</button>
+            </div>
 
             <div class="c23-input-group">
               <label>Order Workflow Status</label>
               <select id="admUpdateOrderStatus">
                 ${ORDER_STATUSES.map(
-                  (s) => `<option value="${s}" ${order.status === s ? "selected" : ""}>${s}</option>`
+                  (s) => `<option value="${s}" ${stNow === s || order.status === s ? "selected" : ""}>${s}</option>`
                 ).join("")}
               </select>
             </div>
@@ -1314,8 +1842,8 @@
                 .map(
                   (p) => `
               <div class="c23-photo-card">
-                <a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">
-                  <img src="${esc(p.url)}" alt="Customer photograph" class="c23-photo-thumb" style="max-height:180px;object-fit:cover;">
+                <a href="${esc(resolveAssetUrl(p.url))}" target="_blank" rel="noopener noreferrer">
+                  <img src="${esc(resolveAssetUrl(p.url))}" alt="Customer photograph" class="c23-photo-thumb" style="max-height:180px;object-fit:cover;">
                 </a>
                 <div style="margin-top:8px;flex:1;">
                   <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
@@ -1384,6 +1912,42 @@
     `;
 
     host.innerHTML = html;
+
+    // Quick Confirm Order & Reject Order
+    const quickConfirmBtn = document.getElementById("admQuickConfirmBtn");
+    if (quickConfirmBtn) {
+      quickConfirmBtn.onclick = async () => {
+        quickConfirmBtn.disabled = true;
+        const { error } = await api(`/orders/${orderId}/confirm`, { method: "PATCH" });
+        if (error) {
+          alert(error);
+          quickConfirmBtn.disabled = false;
+        } else {
+          showToast("Order confirmed! QR payment unlocked for customer.");
+          openAdminOrderInspector(orderId);
+        }
+      };
+    }
+
+    const quickRejectBtn = document.getElementById("admQuickRejectBtn");
+    if (quickRejectBtn) {
+      quickRejectBtn.onclick = async () => {
+        const reason = prompt("Optional reason for rejecting/cancelling this order:");
+        if (reason === null) return;
+        quickRejectBtn.disabled = true;
+        const { error } = await api(`/orders/${orderId}/reject`, {
+          method: "PATCH",
+          body: JSON.stringify({ reason }),
+        });
+        if (error) {
+          alert(error);
+          quickRejectBtn.disabled = false;
+        } else {
+          showToast("Order rejected / cancelled.");
+          openAdminOrderInspector(orderId);
+        }
+      };
+    }
 
     // Attach Status Save button
     document.getElementById("admSaveStatusBtn").onclick = async () => {
@@ -1933,6 +2497,860 @@
     view.innerHTML = html;
   }
 
+  // Admin View: Payment Verification Management
+  async function renderAdminPaymentsView() {
+    const view = document.getElementById("adminViewArea");
+    if (!view) return;
+    view.innerHTML = `<p class="notice">Loading payment verifications…</p>`;
+
+    const { data: payments, error } = await api("/payments/admin/all");
+    if (error) {
+      view.innerHTML = `<div class="c23-notice-banner" style="color:#a33245;">${esc(error)}</div>`;
+      return;
+    }
+
+    let html = `
+      <div class="c23-card">
+        <span class="micro" style="color:var(--wine);">UPI QR PAYMENT VERIFICATIONS</span>
+        <h3 style="margin-top:4px;">Submitted Payment Proofs (${payments?.length || 0})</h3>
+        <p style="font-size:12px;color:var(--grey);margin-bottom:14px;">
+          Inspect the customer's UPI screenshot and transaction ID before approving. Approving marks the order as Paid.
+        </p>
+        <div class="c23-table-wrap">
+          <table class="c23-table">
+            <thead>
+              <tr>
+                <th>Submitted</th>
+                <th>Customer &amp; Order</th>
+                <th>Amount</th>
+                <th>UPI Transaction ID</th>
+                <th>Screenshot</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+    `;
+
+    if (!payments || payments.length === 0) {
+      html += `<tr><td colspan="7" class="notice">No payment proof submissions yet.</td></tr>`;
+    } else {
+      payments.forEach((p) => {
+        const time = new Date(p.createdAt).toLocaleString();
+        const badgeCls =
+          p.paymentStatus === "PAID"
+            ? "badge-completed"
+            : p.paymentStatus === "REJECTED"
+            ? "badge-rejected"
+            : "badge-photos-pending";
+        const shotUrl = resolveAssetUrl(p.paymentScreenshot?.url || "");
+        html += `
+          <tr>
+            <td>${time}</td>
+            <td>
+              <strong>${esc(p.customerId?.name || p.orderId?.customerName || "Customer")}</strong><br>
+              <small style="color:var(--grey);">${esc(p.orderId?.edition || "")}</small>
+            </td>
+            <td><strong>₹${p.amount || p.orderId?.finalAmount || 0}</strong></td>
+            <td><code>${esc(p.transactionId)}</code></td>
+            <td>
+              ${
+                shotUrl
+                  ? `<img src="${esc(shotUrl)}" alt="Payment Screenshot" class="c23-adm-zoom-img" data-url="${esc(shotUrl)}" data-cap="Payment Proof — Ref: ${esc(p.transactionId)}" style="width:68px;height:68px;object-fit:cover;border:1px solid var(--line);cursor:pointer;">`
+                  : "—"
+              }
+            </td>
+            <td><span class="c23-status-badge ${badgeCls}">${esc(p.paymentStatus)}</span></td>
+            <td>
+              ${
+                p.paymentStatus === "PAYMENT_VERIFICATION_PENDING"
+                  ? `<div class="c23-btn-row">
+                      <button class="c23-small-btn c23-adm-approve-pay" data-id="${p._id}" style="background:#236928;border-color:#236928;">Approve ✓</button>
+                      <button class="c23-small-btn outline c23-adm-reject-pay" data-id="${p._id}" style="color:#a33245;border-color:#a33245;">Reject ✕</button>
+                    </div>`
+                  : p.verifiedAt
+                  ? `<small class="notice">Verified ${new Date(p.verifiedAt).toLocaleDateString()}</small>`
+                  : "—"
+              }
+            </td>
+          </tr>
+        `;
+      });
+    }
+
+    html += `</tbody></table></div></div>`;
+    view.innerHTML = html;
+
+    view.querySelectorAll(".c23-adm-zoom-img").forEach((img) => {
+      img.onclick = () => openLightboxImage(img.dataset.url, img.dataset.cap);
+    });
+
+    view.querySelectorAll(".c23-adm-approve-pay").forEach((btn) => {
+      btn.onclick = async () => {
+        if (!confirm("Approve this payment and mark the order as PAID?")) return;
+        btn.disabled = true;
+        const { error } = await api(`/payments/admin/${btn.dataset.id}/verify`, {
+          method: "PATCH",
+          body: JSON.stringify({ action: "APPROVE" }),
+        });
+        if (error) alert(error);
+        else {
+          showToast("Payment approved and marked as Paid!");
+          loadAdminMetrics();
+          renderAdminPaymentsView();
+        }
+      };
+    });
+
+    view.querySelectorAll(".c23-adm-reject-pay").forEach((btn) => {
+      btn.onclick = async () => {
+        const reason = prompt("Reason for rejecting this payment proof:");
+        if (reason === null) return;
+        btn.disabled = true;
+        const { error } = await api(`/payments/admin/${btn.dataset.id}/verify`, {
+          method: "PATCH",
+          body: JSON.stringify({ action: "REJECT", reason }),
+        });
+        if (error) alert(error);
+        else {
+          showToast("Payment rejected. Customer notified.");
+          loadAdminMetrics();
+          renderAdminPaymentsView();
+        }
+      };
+    });
+  }
+
+  // Admin View: Customer Reviews Management
+  async function renderAdminReviewsView() {
+    const view = document.getElementById("adminViewArea");
+    if (!view) return;
+    view.innerHTML = `<p class="notice">Loading customer reviews…</p>`;
+
+    const { data: reviews, error } = await api("/reviews/admin/all");
+    if (error) {
+      view.innerHTML = `<div class="c23-notice-banner" style="color:#a33245;">${esc(error)}</div>`;
+      return;
+    }
+
+    let html = `
+      <div class="c23-card">
+        <span class="micro" style="color:var(--wine);">REVIEW MODERATION</span>
+        <h3 style="margin-top:4px;">Customer Reviews (${reviews?.length || 0})</h3>
+        <p style="font-size:12px;color:var(--grey);margin-bottom:14px;">
+          Only ADMIN-APPROVED reviews are visible publicly on the website. Deleting a review also deletes its uploaded photos.
+        </p>
+        <div style="display:flex;flex-direction:column;gap:12px;">
+    `;
+
+    if (!reviews || reviews.length === 0) {
+      html += `<p class="notice">No customer reviews submitted yet.</p>`;
+    } else {
+      reviews.forEach((r) => {
+        const badgeCls =
+          r.status === "APPROVED"
+            ? "badge-completed"
+            : r.status === "REJECTED"
+            ? "badge-rejected"
+            : "badge-requested";
+        const stars = "★".repeat(r.rating) + "☆".repeat(5 - r.rating);
+        html += `
+          <div style="border:1px solid var(--line);padding:16px;background:white;">
+            <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+              <div>
+                <strong>${esc(r.customerName)}</strong> · <span style="color:var(--wine);">${esc(r.productName)}</span>
+                <span style="margin-left:8px;color:var(--wine);">${stars}</span>
+              </div>
+              <span class="c23-status-badge ${badgeCls}">${esc(r.status)}</span>
+            </div>
+            <p style="margin:0 0 10px;font-size:13px;line-height:1.6;">${esc(r.reviewText)}</p>
+            ${
+              Array.isArray(r.images) && r.images.length > 0
+                ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+                    ${r.images
+                      .map(
+                        (img) =>
+                          `<img src="${esc(resolveAssetUrl(img.url))}" alt="Review photo" class="c23-adm-zoom-img" data-url="${esc(resolveAssetUrl(img.url))}" data-cap="Review Photo by ${esc(r.customerName)}" style="width:72px;height:72px;object-fit:cover;border:1px solid var(--line);cursor:pointer;">`
+                      )
+                      .join("")}
+                  </div>`
+                : ""
+            }
+            <div class="c23-btn-row">
+              ${
+                r.status !== "APPROVED"
+                  ? `<button class="c23-small-btn c23-adm-approve-rev" data-id="${r._id}" style="background:#236928;border-color:#236928;">Approve ✓</button>`
+                  : ""
+              }
+              ${
+                r.status !== "REJECTED"
+                  ? `<button class="c23-small-btn outline c23-adm-reject-rev" data-id="${r._id}">Reject</button>`
+                  : ""
+              }
+              <button class="c23-small-btn outline c23-adm-delete-rev" data-id="${r._id}" style="color:#a33245;border-color:#a33245;">Delete Review &amp; Photos</button>
+            </div>
+          </div>
+        `;
+      });
+    }
+
+    html += `</div></div>`;
+    view.innerHTML = html;
+
+    view.querySelectorAll(".c23-adm-zoom-img").forEach((img) => {
+      img.onclick = () => openLightboxImage(img.dataset.url, img.dataset.cap);
+    });
+
+    view.querySelectorAll(".c23-adm-approve-rev").forEach((btn) => {
+      btn.onclick = async () => {
+        const { error } = await api(`/reviews/admin/${btn.dataset.id}/status`, {
+          method: "PATCH",
+          body: JSON.stringify({ status: "APPROVED" }),
+        });
+        if (error) alert(error);
+        else {
+          showToast("Review approved and published!");
+          loadAdminMetrics();
+          renderAdminReviewsView();
+          loadPublicReviews();
+        }
+      };
+    });
+
+    view.querySelectorAll(".c23-adm-reject-rev").forEach((btn) => {
+      btn.onclick = async () => {
+        const { error } = await api(`/reviews/admin/${btn.dataset.id}/status`, {
+          method: "PATCH",
+          body: JSON.stringify({ status: "REJECTED" }),
+        });
+        if (error) alert(error);
+        else {
+          showToast("Review rejected.");
+          loadAdminMetrics();
+          renderAdminReviewsView();
+          loadPublicReviews();
+        }
+      };
+    });
+
+    view.querySelectorAll(".c23-adm-delete-rev").forEach((btn) => {
+      btn.onclick = async () => {
+        if (!confirm("Delete this review and all its uploaded photographs permanently?")) return;
+        const { error } = await api(`/reviews/admin/${btn.dataset.id}`, { method: "DELETE" });
+        if (error) alert(error);
+        else {
+          showToast("Review and photos deleted.");
+          loadAdminMetrics();
+          renderAdminReviewsView();
+          loadPublicReviews();
+        }
+      };
+    });
+  }
+
+  // Admin View: Product Management
+  async function renderAdminProductsView() {
+    const view = document.getElementById("adminViewArea");
+    if (!view) return;
+    view.innerHTML = `<p class="notice">Loading product catalog…</p>`;
+
+    const { data: products, error } = await api("/products/admin/all");
+    if (error) {
+      view.innerHTML = `<div class="c23-notice-banner" style="color:#a33245;">${esc(error)}</div>`;
+      return;
+    }
+
+    let html = `
+      <div class="c23-grid-2">
+        <div class="c23-card">
+          <span class="micro" style="color:var(--wine);">CATALOG MANAGEMENT</span>
+          <h3 style="margin-top:4px;">Add New Product / Edition</h3>
+          <div class="c23-input-group">
+            <label>Product Name</label>
+            <input id="newProdName" placeholder="E.g. Keepsake Anniversary Edition">
+          </div>
+          <div class="c23-input-group">
+            <label>Price (₹)</label>
+            <input id="newProdPrice" type="number" min="0" placeholder="999">
+          </div>
+          <div class="c23-input-group">
+            <label>Subtitle (Optional)</label>
+            <input id="newProdSub" placeholder="04 / SPECIAL EDITION">
+          </div>
+          <div class="c23-input-group">
+            <label>Short Description</label>
+            <textarea id="newProdDesc" rows="2" placeholder="What's included in this edition…"></textarea>
+          </div>
+          <button type="button" class="btn" id="admAddProductBtn">Create Product ↗</button>
+        </div>
+
+        <div class="c23-card">
+          <span class="micro">EXISTING CATALOG (${products?.length || 0})</span>
+          <h3 style="margin-top:4px;">Active &amp; Archived Products</h3>
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            ${(products || [])
+              .map(
+                (p) => `
+              <div style="border:1px solid var(--line);padding:12px;background:#faf8f4;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <strong>${esc(p.title || p.name)}</strong>
+                  <span style="color:var(--wine);font-weight:700;">₹${p.price}</span>
+                </div>
+                <p style="margin:4px 0 8px;font-size:12px;color:var(--grey);">${esc(p.description || "")}</p>
+                <div class="c23-btn-row">
+                  <button class="c23-small-btn outline c23-adm-edit-price" data-id="${p._id}" data-price="${p.price}">Edit Price</button>
+                  <button class="c23-small-btn outline c23-adm-toggle-prod" data-id="${p._id}" data-active="${p.isActive}">
+                    ${p.isActive ? "Active ✓ (Click to Hide)" : "Hidden (Click to Activate)"}
+                  </button>
+                </div>
+              </div>`
+              )
+              .join("")}
+          </div>
+        </div>
+      </div>
+    `;
+    view.innerHTML = html;
+
+    document.getElementById("admAddProductBtn").onclick = async () => {
+      const name = (document.getElementById("newProdName")?.value || "").trim();
+      const price = Number(document.getElementById("newProdPrice")?.value);
+      const subtitle = (document.getElementById("newProdSub")?.value || "").trim();
+      const description = (document.getElementById("newProdDesc")?.value || "").trim();
+
+      if (!name || Number.isNaN(price) || price < 0) {
+        return alert("Please enter a valid product name and price.");
+      }
+
+      const { error } = await api("/products/admin", {
+        method: "POST",
+        body: JSON.stringify({ name, title: name, subtitle, description, price }),
+      });
+      if (error) alert(error);
+      else {
+        showToast("Product added to catalog!");
+        await loadProductsCatalog();
+        renderAdminProductsView();
+      }
+    };
+
+    view.querySelectorAll(".c23-adm-edit-price").forEach((btn) => {
+      btn.onclick = async () => {
+        const val = prompt("Enter new price (₹):", btn.dataset.price);
+        if (val === null) return;
+        const price = Number(val);
+        if (Number.isNaN(price) || price < 0) return alert("Invalid price.");
+        const { error } = await api(`/products/admin/${btn.dataset.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ price }),
+        });
+        if (error) alert(error);
+        else {
+          showToast("Product price updated!");
+          await loadProductsCatalog();
+          renderAdminProductsView();
+        }
+      };
+    });
+
+    view.querySelectorAll(".c23-adm-toggle-prod").forEach((btn) => {
+      btn.onclick = async () => {
+        const nextActive = btn.dataset.active !== "true";
+        const { error } = await api(`/products/admin/${btn.dataset.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ isActive: nextActive }),
+        });
+        if (error) alert(error);
+        else {
+          await loadProductsCatalog();
+          renderAdminProductsView();
+        }
+      };
+    });
+  }
+
+  // ==========================================
+  // SHOPPING CART & CHECKOUT SYSTEM
+  // ==========================================
+
+  async function loadProductsCatalog() {
+    const { data } = await api("/products");
+    if (Array.isArray(data) && data.length > 0) {
+      catalogProducts = data;
+    }
+  }
+
+  function saveCart() {
+    localStorage.setItem("c23_cart", JSON.stringify(cart));
+    updateCartUI();
+  }
+
+  function updateCartUI() {
+    if (!cartBtn) return;
+    const totalQty = cart.reduce((acc, item) => acc + (item.quantity || 1), 0);
+    cartBtn.textContent = `Bag (${totalQty}) ↗`;
+  }
+
+  function findCatalogProduct(identifier) {
+    const key = String(identifier || "").toLowerCase().trim();
+    return (
+      catalogProducts.find(
+        (p) =>
+          p.slug === key ||
+          p.name.toLowerCase() === key ||
+          p.title.toLowerCase() === key ||
+          String(p._id) === key
+      ) || catalogProducts[0]
+    );
+  }
+
+  function addToCart(identifier, openAfter = true) {
+    const product = findCatalogProduct(identifier);
+    if (!product) return;
+    const id = product.slug || String(product._id);
+    const existing = cart.find((c) => c.productId === id);
+    if (existing) {
+      existing.quantity += 1;
+    } else {
+      cart.push({
+        productId: id,
+        name: product.title || product.name,
+        price: product.price,
+        quantity: 1,
+      });
+    }
+    saveCart();
+    showToast(`Added "${product.title || product.name}" to your bag.`);
+    if (openAfter) showCartModal();
+  }
+
+  function showCartModal() {
+    const subtotal = cart.reduce((s, i) => s + i.price * i.quantity, 0);
+    const delivery = cart.length > 0 ? FIXED_DELIVERY_CHARGE : 0;
+    const finalTotal = subtotal + delivery;
+
+    openCustomModal(`
+      <span class="micro" style="color:var(--wine);">CHAPTER 23 · SHOPPING BAG</span>
+      <h2>Your Selected Editions</h2>
+
+      ${
+        cart.length === 0
+          ? `<div class="c23-notice-banner">Your shopping bag is currently empty. Add an edition below to begin checkout.</div>`
+          : `
+          <div style="display:flex;flex-direction:column;gap:10px;margin:16px 0;">
+            ${cart
+              .map(
+                (item, idx) => `
+              <div class="c23-card" style="margin:0;padding:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+                <div>
+                  <strong style="font-size:15px;">${esc(item.name)}</strong>
+                  <div style="font-size:12px;color:var(--grey);">₹${item.price} each</div>
+                </div>
+                <div class="c23-btn-row">
+                  <button type="button" class="c23-small-btn outline c23-cart-dec" data-idx="${idx}">−</button>
+                  <strong style="min-width:24px;text-align:center;">${item.quantity}</strong>
+                  <button type="button" class="c23-small-btn outline c23-cart-inc" data-idx="${idx}">+</button>
+                  <strong style="min-width:70px;text-align:right;">₹${item.price * item.quantity}</strong>
+                  <button type="button" class="c23-small-btn outline c23-cart-rem" data-idx="${idx}" style="color:#a33245;border-color:#a33245;">Remove</button>
+                </div>
+              </div>`
+              )
+              .join("")}
+          </div>
+          <div class="c23-card" style="background:#faf8f4;">
+            <div style="display:flex;justify-content:space-between;margin-bottom:6px;font-size:13px;"><span>Product Subtotal</span><span>₹${subtotal}</span></div>
+            <div style="display:flex;justify-content:space-between;margin-bottom:8px;font-size:13px;"><span>Fixed Delivery Charge</span><span>₹${delivery}</span></div>
+            <div style="display:flex;justify-content:space-between;font-size:18px;font-weight:700;color:var(--wine);border-top:1px solid var(--line);padding-top:10px;">
+              <span>FINAL PAYABLE AMOUNT</span><span>₹${finalTotal}</span>
+            </div>
+            <button type="button" class="btn" id="proceedCheckoutBtn" style="width:100%;justify-content:center;margin-top:16px;">Proceed to Checkout ↗</button>
+          </div>`
+      }
+
+      <div style="margin-top:20px;border-top:1px solid var(--line);padding-top:16px;">
+        <span class="micro">ADD EDITIONS TO BAG</span>
+        <div class="c23-grid-3" style="margin-top:10px;">
+          ${catalogProducts
+            .map(
+              (p) => `
+            <div style="border:1px solid var(--line);padding:12px;background:white;display:flex;flex-direction:column;justify-content:space-between;gap:8px;">
+              <div>
+                <strong style="font-size:13px;">${esc(p.title || p.name)}</strong>
+                <div style="color:var(--wine);font-size:13px;font-weight:600;">₹${p.price}</div>
+              </div>
+              <button type="button" class="c23-small-btn c23-quick-add" data-slug="${esc(p.slug || p._id)}">Add to Bag +</button>
+            </div>`
+            )
+            .join("")}
+        </div>
+      </div>
+    `, "wide");
+
+    document.querySelectorAll(".c23-cart-inc").forEach((b) => {
+      b.onclick = () => {
+        cart[Number(b.dataset.idx)].quantity += 1;
+        saveCart();
+        showCartModal();
+      };
+    });
+    document.querySelectorAll(".c23-cart-dec").forEach((b) => {
+      b.onclick = () => {
+        const i = Number(b.dataset.idx);
+        if (cart[i].quantity > 1) cart[i].quantity -= 1;
+        else cart.splice(i, 1);
+        saveCart();
+        showCartModal();
+      };
+    });
+    document.querySelectorAll(".c23-cart-rem").forEach((b) => {
+      b.onclick = () => {
+        cart.splice(Number(b.dataset.idx), 1);
+        saveCart();
+        showCartModal();
+      };
+    });
+    document.querySelectorAll(".c23-quick-add").forEach((b) => {
+      b.onclick = () => addToCart(b.dataset.slug, true);
+    });
+
+    const checkoutBtn = document.getElementById("proceedCheckoutBtn");
+    if (checkoutBtn) {
+      checkoutBtn.onclick = () => showCheckoutModal();
+    }
+  }
+
+  function showCheckoutModal() {
+    if (cart.length === 0) return showCartModal();
+    if (!currentUser) {
+      showAuthModal("login");
+      setTimeout(() => {
+        setNotice("Please sign in or create an account to complete checkout and track your order.", false);
+      }, 60);
+      return;
+    }
+
+    const subtotal = cart.reduce((s, i) => s + i.price * i.quantity, 0);
+    const delivery = FIXED_DELIVERY_CHARGE;
+    const finalAmount = subtotal + delivery;
+
+    openCustomModal(`
+      <button type="button" class="c23-small-btn outline" id="backToCartBtn" style="margin-bottom:14px;">← Back to Bag</button>
+      <span class="micro" style="color:var(--wine);">CHAPTER 23 · CHECKOUT</span>
+      <h2>Delivery &amp; Order Details</h2>
+
+      <div class="c23-card" style="background:#faf8f4;margin-bottom:18px;">
+        <div style="font-size:13px;margin-bottom:6px;">
+          ${cart.map((i) => `<div>${esc(i.name)} × ${i.quantity} — <strong>₹${i.price * i.quantity}</strong></div>`).join("")}
+        </div>
+        <div style="border-top:1px solid var(--line);padding-top:8px;font-size:13px;">
+          <div>Product Subtotal: ₹${subtotal} · Delivery Charge: ₹${delivery}</div>
+          <div style="font-size:17px;font-weight:700;color:var(--wine);margin-top:4px;">FINAL PAYABLE AMOUNT: ₹${finalAmount}</div>
+        </div>
+      </div>
+
+      <div class="c23-grid-2">
+        <div class="c23-input-group"><label>Full Name *</label><input id="chkFullName" value="${esc(currentUser.name || "")}" required></div>
+        <div class="c23-input-group"><label>Mobile Number *</label><input id="chkMobile" type="tel" value="${esc(currentUser.phone || "")}" placeholder="10-digit mobile number" required></div>
+      </div>
+      <div class="c23-input-group"><label>Email Address *</label><input id="chkEmail" type="email" value="${esc(currentUser.email || "")}" required></div>
+      <div class="c23-input-group"><label>Complete Delivery Address *</label><textarea id="chkAddress" rows="2" placeholder="House/Flat No, Street, Landmark…" required></textarea></div>
+      <div class="c23-grid-3">
+        <div class="c23-input-group"><label>City *</label><input id="chkCity" required></div>
+        <div class="c23-input-group"><label>State *</label><input id="chkState" required></div>
+        <div class="c23-input-group"><label>PIN Code *</label><input id="chkPin" maxlength="10" required></div>
+      </div>
+      <div class="c23-input-group"><label>Occasion / Notes (Optional)</label><input id="chkNotes" placeholder="Birthday, anniversary, or personalisation note…"></div>
+
+      <button type="button" class="btn" id="placeOrderSubmitBtn" style="width:100%;justify-content:center;">Place Order (Pending Admin Confirmation) ↗</button>
+      <div id="liveNotice"></div>
+    `, "wide");
+
+    document.getElementById("backToCartBtn").onclick = showCartModal;
+
+    document.getElementById("placeOrderSubmitBtn").onclick = async () => {
+      const deliveryAddress = {
+        fullName: (document.getElementById("chkFullName")?.value || "").trim(),
+        mobileNumber: (document.getElementById("chkMobile")?.value || "").trim(),
+        email: (document.getElementById("chkEmail")?.value || "").trim(),
+        addressLine: (document.getElementById("chkAddress")?.value || "").trim(),
+        city: (document.getElementById("chkCity")?.value || "").trim(),
+        state: (document.getElementById("chkState")?.value || "").trim(),
+        pinCode: (document.getElementById("chkPin")?.value || "").trim(),
+      };
+      const notes = (document.getElementById("chkNotes")?.value || "").trim();
+
+      if (
+        !deliveryAddress.fullName ||
+        !deliveryAddress.mobileNumber ||
+        !deliveryAddress.email ||
+        !deliveryAddress.addressLine ||
+        !deliveryAddress.city ||
+        !deliveryAddress.state ||
+        !deliveryAddress.pinCode
+      ) {
+        return setNotice("Please complete all required delivery address fields.", true);
+      }
+
+      const btn = document.getElementById("placeOrderSubmitBtn");
+      btn.disabled = true;
+      btn.textContent = "Placing order…";
+
+      const { data: order, error } = await api("/orders", {
+        method: "POST",
+        body: JSON.stringify({
+          products: cart.map((c) => ({ productId: c.productId, quantity: c.quantity })),
+          deliveryAddress,
+          notes,
+          occasion: notes || "Personal Keepsake",
+        }),
+      });
+
+      if (error) {
+        btn.disabled = false;
+        btn.textContent = "Place Order (Pending Admin Confirmation) ↗";
+        return setNotice(error, true);
+      }
+
+      cart = [];
+      saveCart();
+
+      openCustomModal(`
+        <span class="micro" style="color:var(--wine);">ORDER PLACED · ${esc(order._id.slice(-8).toUpperCase())}</span>
+        <h2>Pending Admin Confirmation</h2>
+        <div class="c23-notice-banner">
+          Your order has been placed successfully.<br>
+          <strong>Current Status: PENDING ADMIN CONFIRMATION</strong><br>
+          Final Amount: <strong>₹${order.finalAmount}</strong> (Subtotal ₹${order.productSubtotal} + ₹${order.deliveryCharge} Delivery)
+        </div>
+        <p style="font-size:13px;line-height:1.7;color:var(--grey);">
+          For security, the official UPI Payment QR code will be unlocked in your account's <strong>My Orders</strong> page right after an administrator confirms your order.
+        </p>
+        <button type="button" class="btn" id="goToOrderTrackingBtn" style="margin-top:16px;">Track My Order Status ↗</button>
+      `);
+
+      document.getElementById("goToOrderTrackingBtn").onclick = () => {
+        openCustomerOrderDetail(order._id);
+      };
+    };
+  }
+
+  // ==========================================
+  // CUSTOMER REVIEWS & PHOTO UPLOAD SYSTEM
+  // ==========================================
+
+  let activeReviewFilter = "ALL";
+
+  async function loadPublicReviews(productFilter = activeReviewFilter) {
+    activeReviewFilter = productFilter;
+    const listEl = document.getElementById("reviewsList");
+    const avgValEl = document.getElementById("reviewsAvgVal");
+    const avgCountEl = document.getElementById("reviewsAvgCount");
+    const avgStarsEl = document.getElementById("reviewsAvgStars");
+    const filtersEl = document.getElementById("reviewProductFilters");
+    if (!listEl) return;
+
+    const query = productFilter && productFilter !== "ALL" ? `?productId=${encodeURIComponent(productFilter)}` : "";
+    const { data, error } = await api(`/reviews${query}`);
+
+    if (error || !data) {
+      listEl.innerHTML = `<p class="notice">Unable to load reviews at the moment.</p>`;
+      return;
+    }
+
+    const { reviews, summary } = data;
+    if (avgValEl) avgValEl.textContent = summary.totalReviews > 0 ? `${summary.averageRating}/5` : "—";
+    if (avgCountEl) {
+      avgCountEl.textContent =
+        summary.totalReviews > 0
+          ? `BASED ON ${summary.totalReviews} APPROVED REVIEW${summary.totalReviews > 1 ? "S" : ""}`
+          : "NO APPROVED REVIEWS YET";
+    }
+    if (avgStarsEl) {
+      const full = Math.round(summary.averageRating || 5);
+      avgStarsEl.textContent = "★".repeat(full) + "☆".repeat(5 - full);
+    }
+
+    if (filtersEl) {
+      const filterItems = [{ label: "ALL", val: "ALL" }].concat(
+        catalogProducts.map((p) => ({ label: p.name, val: p.slug || p.name }))
+      );
+      filtersEl.innerHTML = filterItems
+        .map(
+          (f) =>
+            `<button type="button" class="filter ${activeReviewFilter === f.val ? "active" : ""}" data-rfilter="${esc(f.val)}" style="padding:8px 12px;">${esc(f.label)}</button>`
+        )
+        .join("");
+      filtersEl.querySelectorAll("[data-rfilter]").forEach((btn) => {
+        btn.onclick = () => loadPublicReviews(btn.dataset.rfilter);
+      });
+    }
+
+    if (!reviews || reviews.length === 0) {
+      listEl.innerHTML = `
+        <div class="review-card" style="grid-column:1 / -1;text-align:center;padding:34px 20px;">
+          <p class="notice" style="margin:0;">No approved customer reviews yet for this selection. Share your Chapter 23 story above!</p>
+        </div>`;
+      return;
+    }
+
+    listEl.innerHTML = reviews
+      .map((r) => {
+        const stars = "★".repeat(r.rating) + "☆".repeat(5 - r.rating);
+        const date = new Date(r.createdAt).toLocaleDateString("en-US", {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        });
+        const photosHtml =
+          Array.isArray(r.images) && r.images.length > 0
+            ? `<div class="review-photos">${r.images
+                .map(
+                  (img) =>
+                    `<img src="${esc(resolveAssetUrl(img.url))}" alt="Customer review photo for ${esc(r.productName)}" loading="lazy" class="c23-rev-zoom" data-url="${esc(resolveAssetUrl(img.url))}" data-cap="${esc(r.productName)} — Reviewed by ${esc(r.customerName)}">`
+                )
+                .join("")}</div>`
+            : "";
+
+        return `
+          <article class="review-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <div class="review-stars" aria-label="${r.rating} out of 5 stars">${stars}</div>
+              <span class="micro" style="color:var(--wine);">${esc(r.productName)}</span>
+            </div>
+            <p style="margin:0;font-size:14px;line-height:1.65;color:var(--ink);">"${esc(r.reviewText)}"</p>
+            ${photosHtml}
+            <div class="review-meta">
+              <strong>${esc(r.customerName)}</strong>
+              <span>${date}</span>
+            </div>
+          </article>`;
+      })
+      .join("");
+
+    listEl.querySelectorAll(".c23-rev-zoom").forEach((img) => {
+      img.onclick = () => openLightboxImage(img.dataset.url, img.dataset.cap);
+    });
+  }
+
+  function openReviewSubmissionModal() {
+    if (!currentUser) {
+      showAuthModal("login");
+      setTimeout(() => {
+        setNotice("Please sign in to submit your product review and photographs.", false);
+      }, 60);
+      return;
+    }
+
+    let selectedRating = 5;
+
+    openCustomModal(`
+      <span class="micro" style="color:var(--wine);">CHAPTER 23 · SHARE YOUR EXPERIENCE</span>
+      <h2>Write a Customer Review</h2>
+      <p style="font-size:13px;color:var(--grey);">Submitted reviews appear publicly after administrator approval.</p>
+
+      <div class="c23-input-group">
+        <label>Customer Name *</label>
+        <input id="revCustName" value="${esc(currentUser.name || "")}" required>
+      </div>
+      <div class="c23-input-group">
+        <label>Product / Edition *</label>
+        <select id="revProductSelect">
+          ${catalogProducts
+            .map((p) => `<option value="${esc(p.slug || p.name)}">${esc(p.title || p.name)} (₹${p.price})</option>`)
+            .join("")}
+        </select>
+      </div>
+      <div class="c23-input-group">
+        <label>Star Rating (1–5) *</label>
+        <div class="c23-star-picker" id="revStarPicker">
+          ${[1, 2, 3, 4, 5]
+            .map(
+              (n) =>
+                `<button type="button" class="c23-star-btn ${n <= selectedRating ? "selected" : ""}" data-star="${n}" aria-label="${n} star">★</button>`
+            )
+            .join("")}
+        </div>
+      </div>
+      <div class="c23-input-group">
+        <label>Written Review *</label>
+        <textarea id="revText" rows="4" placeholder="Tell others how your Chapter 23 keepsake turned out…" required></textarea>
+      </div>
+      <div class="c23-input-group">
+        <label>Upload Product Photos (Multiple images allowed)</label>
+        <input id="revPhotosInput" type="file" multiple accept="image/jpeg,image/png,image/webp">
+        <div id="revPhotoPreview" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;"></div>
+      </div>
+
+      <button type="button" class="btn" id="submitReviewBtn" style="width:100%;justify-content:center;">Submit Review ↗</button>
+      <div id="liveNotice"></div>
+    `, "wide");
+
+    const starBtns = document.querySelectorAll("#revStarPicker .c23-star-btn");
+    starBtns.forEach((btn) => {
+      btn.onclick = () => {
+        selectedRating = Number(btn.dataset.star);
+        starBtns.forEach((b) => {
+          b.classList.toggle("selected", Number(b.dataset.star) <= selectedRating);
+        });
+      };
+    });
+
+    const photosInput = document.getElementById("revPhotosInput");
+    const previewEl = document.getElementById("revPhotoPreview");
+    if (photosInput && previewEl) {
+      photosInput.onchange = () => {
+        previewEl.innerHTML = "";
+        Array.from(photosInput.files || []).forEach((f) => {
+          const url = URL.createObjectURL(f);
+          const img = document.createElement("img");
+          img.src = url;
+          img.style.cssText = "width:64px;height:64px;object-fit:cover;border:1px solid var(--line);";
+          previewEl.appendChild(img);
+        });
+      };
+    }
+
+    document.getElementById("submitReviewBtn").onclick = async () => {
+      const customerName = (document.getElementById("revCustName")?.value || "").trim();
+      const sel = document.getElementById("revProductSelect");
+      const productId = sel?.value || "";
+      const productName = sel?.options[sel.selectedIndex]?.text.replace(/\s*\(₹.*\)$/, "") || productId;
+      const reviewText = (document.getElementById("revText")?.value || "").trim();
+
+      if (!customerName || !productId || !reviewText) {
+        return setNotice("Please complete your name, product selection, and written review.", true);
+      }
+
+      const btn = document.getElementById("submitReviewBtn");
+      btn.disabled = true;
+      btn.textContent = "Submitting review…";
+
+      const fd = new FormData();
+      fd.append("customerName", customerName);
+      fd.append("productId", productId);
+      fd.append("productName", productName);
+      fd.append("rating", String(selectedRating));
+      fd.append("reviewText", reviewText);
+      Array.from(photosInput?.files || []).forEach((f) => fd.append("photos", f));
+
+      const { error } = await api("/reviews", { method: "POST", body: fd });
+      btn.disabled = false;
+      btn.textContent = "Submit Review ↗";
+
+      if (error) {
+        return setNotice(error, true);
+      }
+
+      openCustomModal(`
+        <span class="micro" style="color:var(--wine);">REVIEW SUBMITTED</span>
+        <h2>Thank You!</h2>
+        <p style="font-size:14px;line-height:1.7;">
+          Your review has been saved with <strong>PENDING</strong> status and will appear publicly on Chapter 23 once approved by an administrator.
+        </p>
+      `);
+    };
+  }
+
   // ==========================================
   // ORDER REQUEST / ENQUIRY INTEGRATION
   // ==========================================
@@ -1981,8 +3399,16 @@
       <button class="btn" id="submitEnquiryOrderBtn" style="width:100%;justify-content:center;">
         Submit Commission Request ↗
       </button>
+      <button type="button" class="btn outline" id="enqAddToBagBtn" style="width:100%;justify-content:center;margin-top:10px;">
+        Add Edition to Bag &amp; Checkout ↗
+      </button>
       <div id="liveNotice"></div>
     `);
+
+    const bagBtn = document.getElementById("enqAddToBagBtn");
+    if (bagBtn) {
+      bagBtn.onclick = () => addToCart(name, true);
+    }
 
     document.getElementById("submitEnquiryOrderBtn").onclick = async () => {
       const customerName = document.getElementById("enqCustName")?.value.trim();
@@ -2045,6 +3471,15 @@
     adminBtn.onclick = () => showAdminDashboard("orders");
   }
 
+  if (cartBtn) {
+    cartBtn.onclick = showCartModal;
+  }
+
+  const openReviewFormBtn = document.getElementById("openReviewFormBtn");
+  if (openReviewFormBtn) {
+    openReviewFormBtn.onclick = openReviewSubmissionModal;
+  }
+
   // Hook existing enquiry trigger buttons across index.html
   document.querySelectorAll(".enquire").forEach((b) => {
     b.onclick = (e) => {
@@ -2058,7 +3493,7 @@
     startEnquiryBtn.onclick = () => handleEnquiry("Personalized Edition");
   }
 
-  // Hook edition detail modal enquire button to live enquiry flow
+  // Hook edition detail modal enquire & add-to-bag buttons
   const originalShowEditionDetail = window.showEditionDetail;
   if (originalShowEditionDetail) {
     window.showEditionDetail = function (pack) {
@@ -2066,6 +3501,10 @@
       const edBtn = document.getElementById("editionEnquireBtn");
       if (edBtn) {
         edBtn.onclick = () => handleEnquiry(pack);
+      }
+      const addBtn = document.getElementById("editionAddToCartBtn");
+      if (addBtn) {
+        addBtn.onclick = () => addToCart(pack, true);
       }
     };
   }
@@ -2082,6 +3521,8 @@
     };
   }
 
-  // Check existing session on load
+  // Initialize state on load
+  updateCartUI();
   refreshSession();
+  loadProductsCatalog().then(() => loadPublicReviews("ALL"));
 })();

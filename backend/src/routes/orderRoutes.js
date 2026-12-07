@@ -14,6 +14,8 @@ router.get('/:id/history', orderController.getOrderHistory);
 
 // Admin endpoints
 router.get('/', requireAdmin, orderController.getAdminOrders);
+router.patch('/:id/confirm', requireAdmin, orderController.confirmOrder);
+router.patch('/:id/reject', requireAdmin, orderController.rejectOrder);
 router.patch('/:id/status', requireAdmin, orderController.updateOrderStatus);
 router.patch('/:id/payment', requireAdmin, orderController.updatePaymentStatus);
 router.patch('/:id/internal-notes', requireAdmin, orderController.addInternalNotes);

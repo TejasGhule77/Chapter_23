@@ -2,6 +2,9 @@ const User = require('../models/User');
 const { Order } = require('../models/Order');
 const { Interview } = require('../models/Interview');
 const { Photo } = require('../models/Photo');
+const { Review } = require('../models/Review');
+const { Payment } = require('../models/Payment');
+const Product = require('../models/Product');
 const LoginHistory = require('../models/LoginHistory');
 const { success } = require('../utils/response');
 
@@ -16,6 +19,9 @@ async function getDashboardMetrics(req, res, next) {
       newRequests,
       confirmedOrders,
       pendingPayments,
+      pendingPaymentVerifications,
+      pendingReviews,
+      totalProducts,
       upcomingInterviews,
       completedInterviews,
       pendingPhotos,
@@ -25,14 +31,17 @@ async function getDashboardMetrics(req, res, next) {
     ] = await Promise.all([
       User.countDocuments({ role: 'customer' }),
       Order.countDocuments(),
-      Order.countDocuments({ status: 'Requested' }),
-      Order.countDocuments({ status: { $in: ['Confirmed', 'Interview Pending', 'Interview Scheduled'] } }),
-      Order.countDocuments({ paymentStatus: 'Pending' }),
+      Order.countDocuments({ status: { $in: ['Requested', 'Pending Admin Confirmation'] } }),
+      Order.countDocuments({ status: { $in: ['Confirmed', 'Order Confirmed', 'Interview Pending', 'Interview Scheduled'] } }),
+      Order.countDocuments({ paymentStatus: { $in: ['Pending', 'Payment Pending'] } }),
+      Payment.countDocuments({ paymentStatus: 'PAYMENT_VERIFICATION_PENDING' }),
+      Review.countDocuments({ status: 'PENDING' }),
+      Product.countDocuments({ isActive: true }),
       Interview.countDocuments({ status: 'Scheduled', scheduledAt: { $gte: new Date() } }),
       Interview.countDocuments({ status: 'Completed' }),
       Order.countDocuments({ status: 'Photos Pending' }),
-      Order.countDocuments({ status: 'In Production' }),
-      Order.countDocuments({ status: 'Completed' }),
+      Order.countDocuments({ status: { $in: ['In Production', 'Processing'] } }),
+      Order.countDocuments({ status: { $in: ['Completed', 'Delivered'] } }),
       LoginHistory.find().sort({ createdAt: -1 }).limit(10).populate('userId', 'name email role').lean(),
     ]);
 
@@ -43,6 +52,9 @@ async function getDashboardMetrics(req, res, next) {
         newRequests,
         confirmedOrders,
         pendingPayments,
+        pendingPaymentVerifications,
+        pendingReviews,
+        totalProducts,
         upcomingInterviews,
         completedInterviews,
         pendingPhotos,

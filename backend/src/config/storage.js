@@ -1,12 +1,8 @@
+const os = require('os');
 const fs = require('fs');
 const path = require('path');
 const cloudinary = require('cloudinary').v2;
 const config = require('./env');
-
-// Ensure local uploads directory exists
-if (!fs.existsSync(config.UPLOAD_DIR)) {
-  fs.mkdirSync(config.UPLOAD_DIR, { recursive: true });
-}
 
 // Check if Cloudinary is configured
 const isCloudinaryConfigured = Boolean(
@@ -14,6 +10,19 @@ const isCloudinaryConfigured = Boolean(
   config.CLOUDINARY_API_KEY &&
   config.CLOUDINARY_API_SECRET
 );
+
+// Use /tmp on read-only serverless platforms (Vercel) if Cloudinary isn't configured
+const ACTIVE_UPLOAD_DIR = process.env.VERCEL
+  ? path.join(os.tmpdir(), 'chapter23_uploads')
+  : config.UPLOAD_DIR;
+
+try {
+  if (!fs.existsSync(ACTIVE_UPLOAD_DIR)) {
+    fs.mkdirSync(ACTIVE_UPLOAD_DIR, { recursive: true });
+  }
+} catch (err) {
+  console.warn('[Storage] Could not create upload directory:', err.message);
+}
 
 if (isCloudinaryConfigured) {
   cloudinary.config({
@@ -24,7 +33,7 @@ if (isCloudinaryConfigured) {
   });
   console.log('[Storage] Cloudinary initialized for photo storage.');
 } else {
-  console.log(`[Storage] Cloudinary credentials not detected; using secure local disk storage at ${config.UPLOAD_DIR}`);
+  console.log(`[Storage] Cloudinary credentials not detected; using local storage at ${ACTIVE_UPLOAD_DIR}`);
 }
 
 /**
@@ -58,9 +67,12 @@ async function uploadPhotoFile(file, folder = 'chapter23/orders') {
   }
 
   // Fallback: Local storage
-  const ext = path.extname(file.originalname).toLowerCase();
+  if (!fs.existsSync(ACTIVE_UPLOAD_DIR)) {
+    fs.mkdirSync(ACTIVE_UPLOAD_DIR, { recursive: true });
+  }
+  const ext = path.extname(file.originalname || '.jpg').toLowerCase() || '.jpg';
   const filename = `c23_${Date.now()}_${Math.random().toString(36).substring(2, 9)}${ext}`;
-  const filepath = path.join(config.UPLOAD_DIR, filename);
+  const filepath = path.join(ACTIVE_UPLOAD_DIR, filename);
 
   fs.writeFileSync(filepath, file.buffer);
 
@@ -77,6 +89,8 @@ async function uploadPhotoFile(file, folder = 'chapter23/orders') {
  * Delete a photo file from storage
  */
 async function deletePhotoFile(publicId, storageType = 'local') {
+  if (!publicId) return true;
+
   if (storageType === 'cloudinary' && isCloudinaryConfigured) {
     try {
       await cloudinary.uploader.destroy(publicId);
@@ -89,7 +103,7 @@ async function deletePhotoFile(publicId, storageType = 'local') {
 
   // Local storage deletion
   try {
-    const filepath = path.join(config.UPLOAD_DIR, publicId);
+    const filepath = path.join(ACTIVE_UPLOAD_DIR, publicId);
     if (fs.existsSync(filepath)) {
       fs.unlinkSync(filepath);
     }
@@ -101,6 +115,7 @@ async function deletePhotoFile(publicId, storageType = 'local') {
 }
 
 module.exports = {
+  ACTIVE_UPLOAD_DIR,
   isCloudinaryConfigured,
   uploadPhotoFile,
   deletePhotoFile,

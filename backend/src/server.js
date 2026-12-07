@@ -5,6 +5,7 @@ const helmet = require('helmet');
 const cookieParser = require('cookie-parser');
 const config = require('./config/env');
 const { connectDatabase } = require('./config/database');
+const { ACTIVE_UPLOAD_DIR } = require('./config/storage');
 const { seedInitialAdmin } = require('./services/seedService');
 const errorHandler = require('./middleware/errorHandler');
 
@@ -16,6 +17,9 @@ const interviewRoutes = require('./routes/interviewRoutes');
 const photoRoutes = require('./routes/photoRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
 const adminRoutes = require('./routes/adminRoutes');
+const productRoutes = require('./routes/productRoutes');
+const reviewRoutes = require('./routes/reviewRoutes');
+const paymentRoutes = require('./routes/paymentRoutes');
 
 const app = express();
 
@@ -64,7 +68,7 @@ app.use(express.urlencoded({ extended: true, limit: '20mb' }));
 app.use(cookieParser());
 
 // Static file serving for locally stored uploads
-app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
+app.use('/uploads', express.static(ACTIVE_UPLOAD_DIR));
 
 // Serve frontend statically if hosted together in production
 app.use(express.static(path.join(__dirname, '../../')));
@@ -147,10 +151,13 @@ app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/orders', orderRoutes);
 app.use('/api/interviews', interviewRoutes);
-app.use('/api/photos', photoRoutes);
-app.use('/api', photoRoutes); // Direct routes like /api/orders/:id/photos
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/products', productRoutes);
+app.use('/api/reviews', reviewRoutes);
+app.use('/api/payments', paymentRoutes);
+app.use('/api/photos', photoRoutes);
+app.use('/api', photoRoutes); // Direct routes like /api/orders/:id/photos (kept last)
 
 // Catch-all route for undefined API routes
 app.use('/api', (req, res) => {
