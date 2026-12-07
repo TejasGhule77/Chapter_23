@@ -4,6 +4,7 @@
  */
 
 const { app, startServer } = require('./src/server');
+const config = require('./src/config/env');
 const { closeDatabase } = require('./src/config/database');
 const http = require('http');
 
@@ -250,14 +251,14 @@ async function runTests() {
     const adminLoginRes = await req('/auth/login', {
       method: 'POST',
       body: JSON.stringify({
-        email: 'prachimohite1711@gmail.com',
-        password: 'Prachimohite@2309',
+        email: config.INITIAL_ADMIN_EMAIL,
+        password: config.INITIAL_ADMIN_PASSWORD,
       }),
     });
     assert(
       adminLoginRes.status === 200 &&
         adminLoginRes.body.data?.user?.role === 'admin',
-      'Scenario 9: Admin login with designated credentials (prachimohite1711@gmail.com)',
+      'Scenario 9: Admin login with configured credentials',
       JSON.stringify(adminLoginRes.body)
     );
     adminToken = adminLoginRes.body.data?.token;

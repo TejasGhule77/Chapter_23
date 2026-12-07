@@ -17,12 +17,11 @@
 
 ---
 
-## Default Admin Credentials
+## Administrator Account
+When `INITIAL_ADMIN_EMAIL` and `INITIAL_ADMIN_PASSWORD` are configured, the initial administrator account is seeded on server startup. If either is unset, the seed process leaves admin records untouched.
 
-The initial administrator account is automatically verified and seeded on server startup:
-
-- **Email**: `prachimohite1711@gmail.com`
-- **Password**: `Prachimohite@2309`
+- **Admin Email**: [Not publicly disclosed]
+- **Admin Password**: [Not publicly disclosed]
 - **Role**: `admin`
 
 *(Administrators access the private **Admin ↗** console in the website header, which provides top-level metrics, customer archives, order management, interview slot publishing, questionnaire notes, and photo curation).*
@@ -46,8 +45,7 @@ Copy `.env.example` to `.env`:
 ```bash
 cp .env.example .env
 ```
-*(The defaults connect to `mongodb://127.0.0.1:27017/chapter23_db` and initialize the designated admin account).*
-
+(The default MongoDB URI connects to `mongodb://127.0.0.1:27017/chapter23_db`. Configure both initial admin environment variables to seed an administrator.)
 ### 4. Start the Application
 Run the backend server:
 ```bash
@@ -184,8 +182,8 @@ To connect to a cloud MongoDB Atlas database:
    - `PORT=5000`
    - `MONGODB_URI=<your MongoDB Atlas connection string>`
    - `JWT_SECRET=<strong random secret>`
-   - `INITIAL_ADMIN_EMAIL=prachimohite1711@gmail.com`
-   - `INITIAL_ADMIN_PASSWORD=Prachimohite@2309`
+   - `INITIAL_ADMIN_EMAIL=<configured administrator email>`
+   - `INITIAL_ADMIN_PASSWORD=<configure outside source control>`
    - `CLIENT_URL=https://your-custom-domain.com`
    - *(Optional)* Cloudinary and email SMTP variables.
 4. **Deploy**: Deploy the service. The frontend and backend run seamlessly together.

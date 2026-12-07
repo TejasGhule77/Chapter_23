@@ -81,8 +81,8 @@ Because Vercel is a serverless cloud platform, it requires a cloud database (Mon
 | `MONGODB_URI` | `mongodb+srv://...` | Your MongoDB Atlas connection string from Part 2 |
 | `JWT_SECRET` | `chapter23_secure_jwt_secret_memory_house_2026` | Or any long random string |
 | `NODE_ENV` | `production` | Production mode |
-| `INITIAL_ADMIN_EMAIL` | `prachimohite1711@gmail.com` | Your administrator login email |
-| `INITIAL_ADMIN_PASSWORD` | `Prachimohite@2309` | Your administrator password |
+| `INITIAL_ADMIN_EMAIL` | [Configure as a deployment secret] | Your administrator login email |
+| `INITIAL_ADMIN_PASSWORD` | [Configure as a deployment secret] | Your administrator password |
 | `INITIAL_ADMIN_NAME` | `Prachi Mohite` | Administrator name |
 | `CLOUDINARY_CLOUD_NAME` | *(Optional)* | For cloud image uploads |
 | `CLOUDINARY_API_KEY` | *(Optional)* | For cloud image uploads |
@@ -135,8 +135,8 @@ Once deployed, Vercel gives you a live HTTPS domain (e.g. `https://chapter23.ver
    - The original website design, DM Sans & Caslon typography, and 48 magazine covers load instantly.
 2. **Test Admin Sign-in**:
    - Click **Account ↗** in the header.
-   - Email: `prachimohite1711@gmail.com`
-   - Password: `Prachimohite@2309`
+   - Email: [Use the configured administrator account]
+   - Password: [Configure outside source control]
    - **Admin ↗** appears in the top navigation.
 3. **Open the Admin Studio**:
    - Verify the top operational statistics.

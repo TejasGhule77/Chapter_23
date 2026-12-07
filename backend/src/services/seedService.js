@@ -43,37 +43,41 @@ const DEFAULT_PRODUCTS = [
  */
 async function seedInitialAdmin() {
   try {
-    const adminEmail = (config.INITIAL_ADMIN_EMAIL || 'prachimohite1711@gmail.com').toLowerCase().trim();
-    const adminPassword = config.INITIAL_ADMIN_PASSWORD || 'Prachimohite@2309';
+    const adminEmail = (config.INITIAL_ADMIN_EMAIL || '').toLowerCase().trim();
+    const adminPassword = config.INITIAL_ADMIN_PASSWORD || '';
     const adminName = config.INITIAL_ADMIN_NAME || 'Prachi Mohite';
 
-    let admin = await User.findOne({ email: adminEmail }).select('+password');
-
-    if (!admin) {
-      admin = new User({
-        name: adminName,
-        email: adminEmail,
-        password: adminPassword,
-        role: 'admin',
-      });
-      await admin.save();
-      console.log(`[Seed] Initial admin created successfully: ${adminEmail} (Role: admin)`);
+    if (!adminEmail || !adminPassword) {
+      console.warn('[Seed] Initial admin seeding skipped: configure INITIAL_ADMIN_EMAIL and INITIAL_ADMIN_PASSWORD.');
     } else {
-      let needsSave = false;
-      if (admin.role !== 'admin') {
-        admin.role = 'admin';
-        needsSave = true;
-      }
-      const matches = await admin.comparePassword(adminPassword);
-      if (!matches) {
-        admin.password = adminPassword;
-        needsSave = true;
-      }
-      if (needsSave) {
+      let admin = await User.findOne({ email: adminEmail }).select('+password');
+
+      if (!admin) {
+        admin = new User({
+          name: adminName,
+          email: adminEmail,
+          password: adminPassword,
+          role: 'admin',
+        });
         await admin.save();
-        console.log(`[Seed] Admin updated to role: 'admin' and verified password: ${adminEmail}`);
+        console.log(`[Seed] Initial admin created successfully: ${adminEmail} (Role: admin)`);
       } else {
-        console.log(`[Seed] Admin account verified: ${adminEmail}`);
+        let needsSave = false;
+        if (admin.role !== 'admin') {
+          admin.role = 'admin';
+          needsSave = true;
+        }
+        const matches = await admin.comparePassword(adminPassword);
+        if (!matches) {
+          admin.password = adminPassword;
+          needsSave = true;
+        }
+        if (needsSave) {
+          await admin.save();
+          console.log(`[Seed] Admin updated to role: 'admin' and verified password: ${adminEmail}`);
+        } else {
+          console.log(`[Seed] Admin account verified: ${adminEmail}`);
+        }
       }
     }
 

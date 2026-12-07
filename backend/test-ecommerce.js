@@ -5,6 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const app = require('./src/server');
+const config = require('./src/config/env');
 const { closeDatabase } = require('./src/config/database');
 const User = require('./src/models/User');
 const { Order } = require('./src/models/Order');
@@ -77,7 +78,7 @@ async function run() {
     // 1. Admin Login & Product Catalog
     const admLogin = await req('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email: 'prachimohite1711@gmail.com', password: 'Prachimohite@2309' }),
+      body: JSON.stringify({ email: config.INITIAL_ADMIN_EMAIL, password: config.INITIAL_ADMIN_PASSWORD }),
     });
     const adminToken = admLogin.body.data?.token;
     assert(admLogin.status === 200 && adminToken, 'Admin login succeeds');

@@ -19,9 +19,9 @@ const config = {
   // CORS Configuration
   CLIENT_URL: process.env.CLIENT_URL || 'http://localhost:3000',
   
-  // Default Admin Credentials
-  INITIAL_ADMIN_EMAIL: process.env.INITIAL_ADMIN_EMAIL || 'prachimohite1711@gmail.com',
-  INITIAL_ADMIN_PASSWORD: process.env.INITIAL_ADMIN_PASSWORD || 'Prachimohite@2309',
+  // Initial Admin Credentials
+  INITIAL_ADMIN_EMAIL: process.env.INITIAL_ADMIN_EMAIL || '',
+  INITIAL_ADMIN_PASSWORD: process.env.INITIAL_ADMIN_PASSWORD || '',
   INITIAL_ADMIN_NAME: process.env.INITIAL_ADMIN_NAME || 'Prachi Mohite (Admin)',
 
   // Email / Nodemailer Configuration (Optional, falls back to logging)

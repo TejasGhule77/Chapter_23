@@ -6,11 +6,7 @@ This document outlines the architecture, configuration, and operation of **Chapt
 
 ## 1. Credentials for Administrator
 
-The designated administrative account is pre-configured and automatically seeded into MongoDB on server startup:
-
-- **Admin Email**: `prachimohite1711@gmail.com`
-- **Admin Password**: `Prachimohite@2309`
-- **Role**: `admin`
+When `INITIAL_ADMIN_EMAIL` and `INITIAL_ADMIN_PASSWORD` are configured in `backend/.env`, the initial administrator account is seeded into MongoDB on startup. If either is unset, existing admin records are left untouched.
 
 Sign in using the **Account ↗** button on the website. Once logged in as an administrator, the private **Admin ↗** button activates in the navigation header.
 
@@ -26,8 +22,8 @@ All sensitive values reside in `backend/.env`. A template is provided at `backen
 | `NODE_ENV` | Application environment | `development` / `production` |
 | `MONGODB_URI` | MongoDB Atlas or local connection URI | `mongodb://127.0.0.1:27017/chapter23_db` |
 | `JWT_SECRET` | Signing secret for authentication tokens | Secure random key |
-| `INITIAL_ADMIN_EMAIL` | Auto-seeded admin email | `prachimohite1711@gmail.com` |
-| `INITIAL_ADMIN_PASSWORD` | Auto-seeded admin password | `Prachimohite@2309` |
+| `INITIAL_ADMIN_EMAIL` | Auto-seeded admin email | [Not publicly disclosed] |
+| `INITIAL_ADMIN_PASSWORD` | Auto-seeded admin password | [Not publicly disclosed] |
 | `CLOUDINARY_CLOUD_NAME` | Cloudinary cloud name (optional) | Fallback to local storage |
 | `CLOUDINARY_API_KEY` | Cloudinary API key (optional) | Fallback to local storage |
 | `CLOUDINARY_API_SECRET` | Cloudinary API secret (optional) | Fallback to local storage |
