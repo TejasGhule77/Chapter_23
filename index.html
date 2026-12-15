@@ -229,11 +229,43 @@
       line-height:1.7
     }
     .categorybar {
+      position:relative;
       display:flex;
+      align-items:center;
       gap:8px;
-      overflow:auto;
-      padding:0 0 20px;
-      scrollbar-width:thin
+      overflow-x:auto;
+      overflow-y:hidden;
+      padding:4px 2px 18px;
+      margin-bottom:24px;
+      border-bottom:1px solid var(--line);
+      scrollbar-width:none;
+      -ms-overflow-style:none;
+      -webkit-overflow-scrolling:touch;
+      scroll-snap-type:x proximity
+    }
+    .categorybar::-webkit-scrollbar {
+      display:none
+    }
+    .category-pill {
+      position:absolute;
+      top:0;
+      left:0;
+      background:var(--ink);
+      pointer-events:none;
+      z-index:0;
+      opacity:0;
+      transition:transform .36s cubic-bezier(.22,1,.36,1),width .36s cubic-bezier(.22,1,.36,1),height .36s cubic-bezier(.22,1,.36,1),opacity .2s ease
+    }
+    .category-underline {
+      position:absolute;
+      bottom:8px;
+      left:0;
+      height:2px;
+      background:var(--wine);
+      pointer-events:none;
+      z-index:2;
+      opacity:0;
+      transition:transform .38s cubic-bezier(.22,1,.36,1),width .38s cubic-bezier(.22,1,.36,1),opacity .2s ease
     }
     .filter {
       white-space:nowrap;
@@ -242,36 +274,117 @@
       padding:11px 15px;
       font-size:10px;
       letter-spacing:.1em;
-      text-transform:uppercase
+      text-transform:uppercase;
+      transition:color .25s ease,border-color .25s ease,background-color .25s ease,transform .25s cubic-bezier(.22,1,.36,1)
     }
     .filter.active,.filter:hover {
       background:var(--ink);
       color:white;
       border-color:var(--ink)
     }
+    #filters .filter {
+      position:relative;
+      z-index:1;
+      flex-shrink:0;
+      scroll-snap-align:start;
+      border-color:#c8c2b8;
+      color:var(--ink);
+      padding:11px 16px;
+      font-family:'DM Mono',monospace;
+      letter-spacing:.12em;
+      transition:color .28s ease,border-color .28s ease,background-color .28s ease,transform .25s cubic-bezier(.22,1,.36,1),box-shadow .25s ease
+    }
+    #filters .filter:not(.active):hover {
+      background:rgba(22,22,22,.05);
+      color:var(--ink);
+      border-color:var(--ink);
+      transform:translateY(-1px);
+      box-shadow:0 4px 12px rgba(22,22,22,.06)
+    }
+    #filters .filter:focus-visible {
+      outline:2px solid var(--wine);
+      outline-offset:2px
+    }
+    #filters.has-indicator .filter.active {
+      background:transparent;
+      color:var(--paper);
+      border-color:transparent;
+      transform:none;
+      box-shadow:none
+    }
+    #archive {
+      transition:opacity .22s ease,transform .26s cubic-bezier(.22,1,.36,1);
+      will-change:opacity,transform
+    }
+    #archive.is-switching {
+      opacity:0;
+      transform:translateY(6px)
+    }
+    .archive-meta {
+      display:flex;
+      justify-content:space-between;
+      align-items:baseline;
+      gap:16px;
+      margin:8px 0 22px;
+      padding-bottom:10px;
+      border-bottom:1px solid var(--line)
+    }
+    .archive-meta h3 {
+      font-family:'Instrument Serif',Georgia,serif;
+      font-size:clamp(28px,3vw,40px);
+      font-weight:400;
+      margin:0;
+      text-transform:capitalize
+    }
+    .archive-meta span {
+      color:var(--grey)
+    }
     .issuegrid {
       display:grid;
       grid-template-columns:repeat(4,minmax(0,1fr));
-      gap:24px 16px
+      gap:28px 18px
+    }
+    .issuegrid.is-single {
+      grid-template-columns:minmax(0,360px)
     }
     .issue {
-      cursor:pointer
+      cursor:pointer;
+      outline:none;
+      opacity:0;
+      transform:translateY(20px);
+      transition:opacity .58s cubic-bezier(.22,1,.36,1),transform .58s cubic-bezier(.22,1,.36,1);
+      transition-delay:var(--reveal-delay,0ms)
+    }
+    .issue.is-visible {
+      opacity:1;
+      transform:translateY(0)
     }
     .cover {
       aspect-ratio:3/4;
       position:relative;
       overflow:hidden;
       background:#ddd7cf;
-      box-shadow:0 2px 10px #00000012
+      border:1px solid rgba(22,22,22,.08);
+      box-shadow:0 8px 20px rgba(32,21,25,.08),0 1px 3px rgba(32,21,25,.12);
+      transition:transform .42s cubic-bezier(.22,1,.36,1),box-shadow .42s cubic-bezier(.22,1,.36,1),border-color .42s ease
     }
     .cover img {
       height:100%;
       object-fit:cover;
-      transition:transform .5s ease;
-      filter:saturate(.75)
+      transition:transform .65s cubic-bezier(.22,1,.36,1),filter .65s ease;
+      filter:saturate(.82)
     }
-    .issue:hover .cover img {
-      transform:scale(1.055)
+    .issue:hover .cover,.issue:focus-visible .cover {
+      transform:translateY(-6px) scale(1.012);
+      border-color:rgba(117,43,61,.38)
+    }
+    .issue:focus-visible .cover {
+      outline:2px solid var(--wine);
+      outline-offset:3px
+    }
+    .issue:hover .cover img,.issue:focus-visible .cover img {
+      transform:scale(1.06);
+      filter:saturate(.95) contrast(1.05)
     }
     .cover:after {
       content:'';
@@ -332,18 +445,28 @@
     .issueinfo {
       display:flex;
       justify-content:space-between;
+      align-items:baseline;
       gap:8px;
       padding:12px 0;
-      border-bottom:1px solid var(--line)
+      border-bottom:1px solid var(--line);
+      transition:border-color .35s ease
+    }
+    .issue:hover .issueinfo,.issue:focus-visible .issueinfo {
+      border-color:var(--ink)
     }
     .issueinfo strong {
       font-size:13px;
-      font-weight:500
+      font-weight:500;
+      transition:color .3s ease
     }
     .issueinfo span {
       font-size:10px;
       color:var(--grey);
-      text-align:right
+      text-align:right;
+      transition:color .3s ease
+    }
+    .issue:hover .issueinfo span,.issue:focus-visible .issueinfo span {
+      color:var(--wine)
     }
     .categoryintro {
       display:flex;
@@ -513,9 +636,12 @@
       font-size:11px;
       color:var(--grey)
     }
-    @media(max-width:900px) {
+    @media(max-width:960px) {
       .issuegrid {
-        grid-template-columns:repeat(3,1fr)
+        grid-template-columns:repeat(2,minmax(0,1fr))
+      }
+      .issuegrid.is-single {
+        grid-template-columns:minmax(0,340px)
       }
       .hero-copy {
         padding:35px
@@ -549,8 +675,11 @@
         min-height:390px
       }
       .issuegrid {
-        grid-template-columns:repeat(2,1fr);
-        gap:15px 10px
+        grid-template-columns:repeat(2,minmax(0,1fr));
+        gap:18px 12px
+      }
+      .issuegrid.is-single {
+        grid-template-columns:minmax(0,1fr)
       }
       .covertitle {
         font-size:clamp(25px,7vw,42px)
@@ -633,11 +762,20 @@
     }
     .cover {
       isolation:isolate;
-      box-shadow:0 8px 18px #20151917,0 1px 2px #20151925;
-      transition:box-shadow .25s
+      box-shadow:0 8px 20px rgba(32,21,25,.09),0 1px 3px rgba(32,21,25,.14);
+      transition:transform .42s cubic-bezier(.22,1,.36,1),box-shadow .42s cubic-bezier(.22,1,.36,1),border-color .42s ease
     }
-    .issue:hover .cover {
-      box-shadow:0 16px 35px #20151929
+    .issue:hover .cover,.issue:focus-visible .cover {
+      box-shadow:0 22px 44px rgba(32,21,25,.18),0 4px 12px rgba(117,43,61,.10)
+    }
+    @media (prefers-reduced-motion:reduce) {
+      .category-pill,.category-underline,#filters .filter,#archive,.issue,.cover,.cover img,.issueinfo,.issueinfo strong,.issueinfo span {
+        transition:none!important
+      }
+      .issue {
+        opacity:1;
+        transform:none
+      }
     }
     .cover img {
       width:100%;
@@ -1303,7 +1441,7 @@
 
     <section class="section" id="issues">
       <div class="sectionhead">
-        <div><span class="micro">THE CHAPTER 23 ARCHIVE</span><h2>Every story. Every edition.</h2></div><p>Explore 48 editorial concepts across eight collections. Each issue is a sample concept—your edition will be designed around your own photographs and stories.</p></div><div id="filters" class="categorybar" aria-label="Filter magazine categories"></div><div id="archive"></div>
+        <div><span class="micro">THE CHAPTER 23 ARCHIVE</span><h2>Every story. Every edition.</h2></div><p>Explore eight curated editions across our signature collections. Each issue is a representative concept—your edition will be designed around your own photographs and stories.</p></div><div id="filters" class="categorybar" role="tablist" aria-label="Filter magazine categories"></div><div id="archive"></div>
     </section>
 
     <section class="section" id="volumes">
@@ -1406,8 +1544,29 @@
 
     const categories = ["BIRTHDAYS", "WEDDINGS", "ANNIVERSARIES", "ENGAGEMENTS", "FRIENDSHIP", "GRADUATION", "TRAVEL", "FAMILY & LEGACY"];
     let active = 'ALL';
-    let limit = 24;
     const $ = s=>document.querySelector(s);
+
+    function getUniqueCategoryEditions(list, orderedCats) {
+      const byCat = new Map();
+      for (const item of list) {
+        const key = String(item.cat || '').trim().toUpperCase();
+        if (key && !byCat.has(key)) {
+          byCat.set(key, item);
+        }
+      }
+      const unique = [];
+      for (const c of orderedCats) {
+        const match = byCat.get(c.toUpperCase());
+        if (match) unique.push(match);
+      }
+      return unique;
+    }
+
+    const representativeIssues = getUniqueCategoryEditions(issues, categories);
+    let filterButtonsBuilt = false;
+    let renderSequence = 0;
+    let switchTimer = null;
+    let cardObserver = null;
 
         function photoUrl(p, w = 800) {
       return `https://images.unsplash.com/${p}?w=${w}&q=80&fit=crop&auto=format`;
@@ -1417,10 +1576,200 @@
       el.style.display = 'none';
       el.parentElement.style.background = 'linear-gradient(145deg,#b9a99e,#5b2935)';
     }
-    function makeCard(e) {
-      let card=document.createElement('article');card.className='issue';card.innerHTML=`<div class="cover s${e.style}"><img loading="lazy" referrerpolicy="no-referrer" alt="Real photographic editorial reference for ${e.cat.toLowerCase()}" src="${photoUrl(e.photo)}"><div class="coverbrand">CHAPTER <i>23</i></div><span class="coverbadge micro">VOL. ${e.no} · THE MEMORY HOUSE</span><div class="coverlines"><span>THE PERSONAL EDITION</span><span>STORIES / PEOPLE / MOMENTS</span></div><div class="covertitle">${e.title}</div><div class="coverfooter"><span>THE ART OF REMEMBERING</span><span>EST. 2026&nbsp; · &nbsp;C23</span></div></div><div class="issueinfo"><strong>${e.title}</strong><span>${e.cat}</span></div>`;card.querySelector('img').onerror=function(){fallback(this)};card.onclick=()=>showIssue(e);return card;}
-    function render() {
-      let filters=$('#filters');filters.replaceChildren();['ALL',...categories].forEach(c=>{let b=document.createElement('button');b.className='filter'+(active===c?' active':'');b.textContent=c;b.onclick=()=>{active=c;limit=active==='ALL'?24:48;render()};filters.append(b)});let host=$('#archive');host.replaceChildren();let groups=active==='ALL'?categories:[active];let total=0;for(const c of groups){let subset=issues.filter(x=>x.cat===c);if(active==='ALL'&&total>=limit)break;let title=document.createElement('div');title.className='categoryintro';title.innerHTML=`<h3>${c.toLowerCase()}</h3><span class="micro">${subset.length} ISSUES</span>`;host.append(title);let grid=document.createElement('div');grid.className='issuegrid';subset.forEach(e=>grid.append(makeCard(e)));host.append(grid);total+=subset.length;}if(active==='ALL'&&limit<issues.length){let more=document.createElement('button');more.className='btn showmore';more.textContent='Explore all 48 editions ↗';more.onclick=()=>{limit=issues.length;render()};host.append(more)}}
+    function makeCard(e, index = 0) {
+      let card=document.createElement('article');
+      card.className='issue';
+      card.tabIndex=0;
+      card.setAttribute('role','button');
+      card.setAttribute('aria-label',`Preview ${e.title} (${e.cat}) edition`);
+      card.style.setProperty('--reveal-delay',`${Math.min(index,7)*55}ms`);
+      card.innerHTML=`<div class="cover s${e.style}"><img loading="lazy" referrerpolicy="no-referrer" alt="Real photographic editorial reference for ${e.cat.toLowerCase()}" src="${photoUrl(e.photo)}"><div class="coverbrand">CHAPTER <i>23</i></div><span class="coverbadge micro">VOL. ${e.no} · THE MEMORY HOUSE</span><div class="coverlines"><span>THE PERSONAL EDITION</span><span>STORIES / PEOPLE / MOMENTS</span></div><div class="covertitle">${e.title}</div><div class="coverfooter"><span>THE ART OF REMEMBERING</span><span>EST. 2026&nbsp; · &nbsp;C23</span></div></div><div class="issueinfo"><strong>${e.title}</strong><span>${e.cat}</span></div>`;
+      card.querySelector('img').onerror=function(){fallback(this)};
+      card.onclick=()=>showIssue(e);
+      card.onkeydown=ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();showIssue(e)}};
+      return card;
+    }
+
+    function updateCategoryIndicator(scrollActiveIntoView = false) {
+      const filters = $('#filters');
+      if (!filters) return;
+      const activeBtn = filters.querySelector('.filter.active');
+      const pill = filters.querySelector('.category-pill');
+      const underline = filters.querySelector('.category-underline');
+      if (!activeBtn || !pill || !underline) return;
+
+      const x = activeBtn.offsetLeft;
+      const y = activeBtn.offsetTop;
+      const w = activeBtn.offsetWidth;
+      const h = activeBtn.offsetHeight;
+
+      if (w > 0 && h > 0) {
+        filters.classList.add('has-indicator');
+        pill.style.width = `${w}px`;
+        pill.style.height = `${h}px`;
+        pill.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+        pill.style.opacity = '1';
+
+        underline.style.width = `${w}px`;
+        underline.style.transform = `translate3d(${x}px, 0, 0)`;
+        underline.style.opacity = '1';
+      }
+
+      if (scrollActiveIntoView) {
+        const viewLeft = filters.scrollLeft;
+        const viewRight = viewLeft + filters.clientWidth;
+        const btnRight = x + w;
+        if (x < viewLeft + 12) {
+          filters.scrollTo({ left: Math.max(0, x - 16), behavior: 'smooth' });
+        } else if (btnRight > viewRight - 12) {
+          filters.scrollTo({ left: btnRight - filters.clientWidth + 16, behavior: 'smooth' });
+        }
+      }
+    }
+
+    function initCategoryBar() {
+      const filters = $('#filters');
+      if (!filters || filterButtonsBuilt) return;
+      filters.replaceChildren();
+
+      const pill = document.createElement('span');
+      pill.className = 'category-pill';
+      pill.setAttribute('aria-hidden', 'true');
+
+      const underline = document.createElement('span');
+      underline.className = 'category-underline';
+      underline.setAttribute('aria-hidden', 'true');
+
+      filters.append(pill, underline);
+
+      ['ALL', ...categories].forEach(c => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'filter' + (active === c ? ' active' : '');
+        b.dataset.cat = c;
+        b.setAttribute('role', 'tab');
+        b.setAttribute('aria-selected', String(active === c));
+        b.textContent = c;
+        b.onclick = () => {
+          if (active === c) return;
+          active = c;
+          syncCategoryButtons(true);
+          render(true);
+        };
+        filters.append(b);
+      });
+
+      filterButtonsBuilt = true;
+      requestAnimationFrame(() => updateCategoryIndicator(false));
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(() => updateCategoryIndicator(false));
+      }
+      window.addEventListener('resize', () => updateCategoryIndicator(false), { passive: true });
+    }
+
+    function syncCategoryButtons(scrollIntoView = false) {
+      const filters = $('#filters');
+      if (!filters) return;
+      filters.querySelectorAll('.filter').forEach(btn => {
+        const isCurrent = btn.dataset.cat === active;
+        btn.classList.toggle('active', isCurrent);
+        btn.setAttribute('aria-selected', String(isCurrent));
+      });
+      requestAnimationFrame(() => updateCategoryIndicator(scrollIntoView));
+    }
+
+    function observeEditionCards(cards, immediateReveal = false) {
+      if (cardObserver) {
+        cardObserver.disconnect();
+        cardObserver = null;
+      }
+
+      const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (prefersReduced || immediateReveal || typeof IntersectionObserver === 'undefined') {
+        if (cards[0]) void cards[0].offsetWidth;
+        requestAnimationFrame(() => {
+          cards.forEach(c => c.classList.add('is-visible'));
+        });
+        return;
+      }
+
+      cardObserver = new IntersectionObserver(entries => {
+        entries.forEach(entry => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('is-visible');
+            cardObserver.unobserve(entry.target);
+          }
+        });
+      }, { threshold: 0.08, rootMargin: '0px 0px -24px 0px' });
+
+      cards.forEach(c => cardObserver.observe(c));
+    }
+
+    function renderArchiveContents(immediateReveal = false) {
+      const host = $('#archive');
+      if (!host) return;
+      host.replaceChildren();
+
+      const visibleEditions = active === 'ALL'
+        ? representativeIssues
+        : representativeIssues.filter(x => x.cat === active);
+
+      const meta = document.createElement('div');
+      meta.className = 'archive-meta';
+      const headingText = active === 'ALL' ? 'All Collections' : active.toLowerCase();
+      const countText = active === 'ALL'
+        ? `${visibleEditions.length} CURATED EDITIONS`
+        : `1 CURATED EDITION · VOL. ${visibleEditions[0] ? visibleEditions[0].no : ''}`;
+      meta.innerHTML = `<h3>${headingText}</h3><span class="micro">${countText}</span>`;
+      host.append(meta);
+
+      const grid = document.createElement('div');
+      grid.className = 'issuegrid' + (visibleEditions.length === 1 ? ' is-single' : '');
+      const cards = visibleEditions.map((e, idx) => {
+        const card = makeCard(e, idx);
+        grid.append(card);
+        return card;
+      });
+      host.append(grid);
+
+      observeEditionCards(cards, immediateReveal);
+    }
+
+    function render(animateTransition = false) {
+      initCategoryBar();
+      const host = $('#archive');
+      if (!host) return;
+
+      if (switchTimer) {
+        clearTimeout(switchTimer);
+        switchTimer = null;
+      }
+      const seq = ++renderSequence;
+
+      if (!animateTransition) {
+        host.classList.remove('is-switching');
+        host.style.minHeight = '';
+        renderArchiveContents(false);
+        return;
+      }
+
+      const prevHeight = host.offsetHeight;
+      if (prevHeight > 0) {
+        host.style.minHeight = `${Math.min(prevHeight, 560)}px`;
+      }
+      host.classList.add('is-switching');
+
+      switchTimer = setTimeout(() => {
+        if (seq !== renderSequence) return;
+        renderArchiveContents(true);
+        requestAnimationFrame(() => {
+          host.classList.remove('is-switching');
+          setTimeout(() => {
+            if (seq === renderSequence) host.style.minHeight = '';
+          }, 260);
+        });
+      }, 160);
+    }
     function openModal(content) {
       $('#modalBody').innerHTML=content;$('#modal').classList.add('open');document.body.style.overflow='hidden'}
     function closeModal() {
