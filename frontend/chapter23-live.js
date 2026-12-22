@@ -49,7 +49,9 @@
   function resolveAssetUrl(url) {
     if (!url) return "";
     if (url.startsWith("http") || url.startsWith("data:") || url.startsWith("blob:")) return url;
-    if (url.startsWith("/uploads/") && API_ORIGIN) return `${API_ORIGIN}${url}`;
+    if ((url.startsWith("/uploads/") || url.startsWith("/api/")) && API_ORIGIN) {
+      return `${API_ORIGIN}${url}`;
+    }
     return url;
   }
 
@@ -260,13 +262,21 @@
   }
 
   function openLightboxImage(url, caption = "Chapter 23 Preview") {
+    const resolved = resolveAssetUrl(url);
     openCustomModal(`
       <span class="micro">CHAPTER 23 / IMAGE VIEWER</span>
       <h3 style="font-family:'Instrument Serif',Georgia,serif;font-size:28px;font-weight:normal;margin:6px 0 14px;">${esc(caption)}</h3>
-      <div style="text-align:center;background:white;border:1px solid var(--line);padding:12px;">
-        <img src="${esc(resolveAssetUrl(url))}" alt="${esc(caption)}" style="max-width:100%;max-height:72vh;width:auto;height:auto;margin:0 auto;display:block;">
+      <div id="c23LightboxStage" style="text-align:center;background:white;border:1px solid var(--line);padding:12px;">
+        <img id="c23LightboxImg" src="${esc(resolved)}" alt="${esc(caption)}" style="max-width:100%;max-height:72vh;width:auto;height:auto;margin:0 auto;display:block;">
       </div>
     `, "wide");
+    const lbImg = document.getElementById("c23LightboxImg");
+    const lbStage = document.getElementById("c23LightboxStage");
+    if (lbImg && lbStage) {
+      lbImg.onerror = () => {
+        lbStage.innerHTML = `<p class="notice" style="margin:24px 0;">This photograph could not be loaded or is no longer available.</p>`;
+      };
+    }
   }
 
   // ==========================================
@@ -2583,6 +2593,13 @@
 
     view.querySelectorAll(".c23-adm-zoom-img").forEach((img) => {
       img.onclick = () => openLightboxImage(img.dataset.url, img.dataset.cap);
+      img.onerror = () => {
+        const badge = document.createElement("span");
+        badge.className = "micro";
+        badge.style.cssText = "display:inline-flex;align-items:center;justify-content:center;width:72px;height:72px;border:1px solid var(--line);background:#f8f5ef;color:var(--grey);font-size:8px;text-align:center;padding:4px;";
+        badge.textContent = "UNAVAILABLE";
+        img.replaceWith(badge);
+      };
     });
 
     view.querySelectorAll(".c23-adm-approve-pay").forEach((btn) => {
@@ -2699,6 +2716,13 @@
 
     view.querySelectorAll(".c23-adm-zoom-img").forEach((img) => {
       img.onclick = () => openLightboxImage(img.dataset.url, img.dataset.cap);
+      img.onerror = () => {
+        const badge = document.createElement("span");
+        badge.className = "micro";
+        badge.style.cssText = "display:inline-flex;align-items:center;justify-content:center;width:72px;height:72px;border:1px solid var(--line);background:#f8f5ef;color:var(--grey);font-size:8px;text-align:center;padding:4px;";
+        badge.textContent = "UNAVAILABLE";
+        img.replaceWith(badge);
+      };
     });
 
     view.querySelectorAll(".c23-adm-approve-rev").forEach((btn) => {
@@ -3201,23 +3225,26 @@
           day: "numeric",
           year: "numeric",
         });
+        const validImages = Array.isArray(r.images)
+          ? r.images.filter((img) => img && typeof img.url === "string" && img.url.trim())
+          : [];
         const photosHtml =
-          Array.isArray(r.images) && r.images.length > 0
-            ? `<div class="review-photos">${r.images
-                .map(
-                  (img) =>
-                    `<img src="${esc(resolveAssetUrl(img.url))}" alt="Customer review photo for ${esc(r.productName)}" loading="lazy" class="c23-rev-zoom" data-url="${esc(resolveAssetUrl(img.url))}" data-cap="${esc(r.productName)} — Reviewed by ${esc(r.customerName)}">`
-                )
+          validImages.length > 0
+            ? `<div class="review-photos${validImages.length === 1 ? " is-single" : ""}">${validImages
+                .map((img) => {
+                  const assetUrl = resolveAssetUrl(img.url.trim());
+                  return `<div class="review-photo-item c23-rev-zoom" role="button" tabindex="0" data-url="${esc(assetUrl)}" data-cap="${esc(r.productName)} — Reviewed by ${esc(r.customerName)}" aria-label="View customer review photo for ${esc(r.productName)}"><img src="${esc(assetUrl)}" alt="Customer review photo for ${esc(r.productName)}" loading="lazy" decoding="async"></div>`;
+                })
                 .join("")}</div>`
             : "";
 
         return `
           <article class="review-card">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
               <div class="review-stars" aria-label="${r.rating} out of 5 stars">${stars}</div>
               <span class="micro" style="color:var(--wine);">${esc(r.productName)}</span>
             </div>
-            <p style="margin:0;font-size:14px;line-height:1.65;color:var(--ink);">"${esc(r.reviewText)}"</p>
+            <p style="margin:0;font-size:14px;line-height:1.65;color:var(--ink);">${"&ldquo;"}${esc(r.reviewText)}${"&rdquo;"}</p>
             ${photosHtml}
             <div class="review-meta">
               <strong>${esc(r.customerName)}</strong>
@@ -3227,8 +3254,69 @@
       })
       .join("");
 
-    listEl.querySelectorAll(".c23-rev-zoom").forEach((img) => {
-      img.onclick = () => openLightboxImage(img.dataset.url, img.dataset.cap);
+    listEl.querySelectorAll(".c23-rev-zoom").forEach((tile) => {
+      const openZoom = () => openLightboxImage(tile.dataset.url, tile.dataset.cap);
+      tile.onclick = openZoom;
+      tile.onkeydown = (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          openZoom();
+        }
+      };
+      const img = tile.querySelector("img");
+      if (img) {
+        img.onerror = () => {
+          const wrap = tile.closest(".review-photos");
+          tile.remove();
+          if (wrap) {
+            const remaining = wrap.querySelectorAll(".review-photo-item").length;
+            if (remaining === 0) {
+              wrap.remove();
+            } else if (remaining === 1) {
+              wrap.classList.add("is-single");
+            }
+          }
+        };
+      }
+    });
+  }
+
+  async function prepareReviewUploadFile(file, maxBytes = 2.4 * 1024 * 1024) {
+    if (!file || file.size <= maxBytes) return file;
+
+    return new Promise((resolve) => {
+      const img = new Image();
+      const objUrl = URL.createObjectURL(file);
+      img.onload = () => {
+        URL.revokeObjectURL(objUrl);
+        const maxDim = maxBytes < 1024 * 1024 ? 1280 : 1800;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const scale = maxDim / Math.max(width, height);
+          width = Math.round(width * scale);
+          height = Math.round(height * scale);
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return resolve(file);
+        ctx.drawImage(img, 0, 0, width, height);
+        canvas.toBlob(
+          (blob) => {
+            if (!blob || blob.size >= file.size) return resolve(file);
+            const base = (file.name || "review-photo").replace(/\.[^.]+$/, "");
+            resolve(new File([blob], `${base}.jpg`, { type: "image/jpeg" }));
+          },
+          "image/jpeg",
+          maxBytes < 1024 * 1024 ? 0.80 : 0.86
+        );
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objUrl);
+        resolve(file);
+      };
+      img.src = objUrl;
     });
   }
 
@@ -3276,7 +3364,7 @@
         <textarea id="revText" rows="4" placeholder="Tell others how your Chapter 23 keepsake turned out…" required></textarea>
       </div>
       <div class="c23-input-group">
-        <label>Upload Product Photos (Multiple images allowed)</label>
+        <label>Upload Product Photos (Up to 6 JPEG, PNG, or WebP images)</label>
         <input id="revPhotosInput" type="file" multiple accept="image/jpeg,image/png,image/webp">
         <div id="revPhotoPreview" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;"></div>
       </div>
@@ -3297,15 +3385,39 @@
 
     const photosInput = document.getElementById("revPhotosInput");
     const previewEl = document.getElementById("revPhotoPreview");
+    const ALLOWED_REVIEW_MIMES = new Set(["image/jpeg", "image/jpg", "image/pjpeg", "image/png", "image/webp"]);
+    let previewUrls = [];
+
     if (photosInput && previewEl) {
       photosInput.onchange = () => {
+        previewUrls.forEach((u) => URL.revokeObjectURL(u));
+        previewUrls = [];
         previewEl.innerHTML = "";
-        Array.from(photosInput.files || []).forEach((f) => {
+
+        const files = Array.from(photosInput.files || []);
+        if (files.length > 6) {
+          setNotice("Please select up to 6 photos per review.", true);
+        } else {
+          const invalid = files.find((f) => !ALLOWED_REVIEW_MIMES.has((f.type || "").toLowerCase()));
+          if (invalid) {
+            setNotice(`Unsupported file "${invalid.name}". Please use JPEG, PNG, or WebP images.`, true);
+          } else {
+            const noticeEl = document.getElementById("liveNotice");
+            if (noticeEl) noticeEl.innerHTML = "";
+          }
+        }
+
+        files.slice(0, 6).forEach((f) => {
           const url = URL.createObjectURL(f);
+          previewUrls.push(url);
+          const wrap = document.createElement("div");
+          wrap.style.cssText = "width:76px;height:64px;border:1px solid var(--line);background:#f8f5ef;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:3px;";
           const img = document.createElement("img");
           img.src = url;
-          img.style.cssText = "width:64px;height:64px;object-fit:cover;border:1px solid var(--line);";
-          previewEl.appendChild(img);
+          img.alt = f.name || "Selected review photo";
+          img.style.cssText = "max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;";
+          wrap.appendChild(img);
+          previewEl.appendChild(wrap);
         });
       };
     }
@@ -3316,14 +3428,26 @@
       const productId = sel?.value || "";
       const productName = sel?.options[sel.selectedIndex]?.text.replace(/\s*\(₹.*\)$/, "") || productId;
       const reviewText = (document.getElementById("revText")?.value || "").trim();
+      const selectedFiles = Array.from(photosInput?.files || []);
 
       if (!customerName || !productId || !reviewText) {
         return setNotice("Please complete your name, product selection, and written review.", true);
       }
+      if (selectedFiles.length > 6) {
+        return setNotice("Maximum 6 photos can be uploaded per review.", true);
+      }
+      const badFile = selectedFiles.find((f) => !ALLOWED_REVIEW_MIMES.has((f.type || "").toLowerCase()));
+      if (badFile) {
+        return setNotice(`Unsupported image format for "${badFile.name}". Only JPEG, PNG, and WebP are allowed.`, true);
+      }
+      const oversized = selectedFiles.find((f) => f.size > 15 * 1024 * 1024);
+      if (oversized) {
+        return setNotice(`"${oversized.name}" exceeds the 15MB file limit.`, true);
+      }
 
       const btn = document.getElementById("submitReviewBtn");
       btn.disabled = true;
-      btn.textContent = "Submitting review…";
+      btn.textContent = selectedFiles.length > 0 ? "Uploading photos & review…" : "Submitting review…";
 
       const fd = new FormData();
       fd.append("customerName", customerName);
@@ -3331,7 +3455,15 @@
       fd.append("productName", productName);
       fd.append("rating", String(selectedRating));
       fd.append("reviewText", reviewText);
-      Array.from(photosInput?.files || []).forEach((f) => fd.append("photos", f));
+
+      const perFileBudget = Math.min(
+        2.4 * 1024 * 1024,
+        Math.floor((3.6 * 1024 * 1024) / Math.max(selectedFiles.length, 1))
+      );
+      for (const f of selectedFiles) {
+        const prepared = await prepareReviewUploadFile(f, perFileBudget);
+        fd.append("photos", prepared);
+      }
 
       const { error } = await api("/reviews", { method: "POST", body: fd });
       btn.disabled = false;
@@ -3340,6 +3472,9 @@
       if (error) {
         return setNotice(error, true);
       }
+
+      previewUrls.forEach((u) => URL.revokeObjectURL(u));
+      previewUrls = [];
 
       openCustomModal(`
         <span class="micro" style="color:var(--wine);">REVIEW SUBMITTED</span>

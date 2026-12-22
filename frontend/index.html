@@ -1412,17 +1412,42 @@
 
     .review-photos {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
-      gap: 8px;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
       margin-top: 4px
     }
 
-    .review-photos img {
-      width: 100%;
-      aspect-ratio: 1;
-      object-fit: cover;
+    .review-photos.is-single {
+      grid-template-columns: minmax(0, 1fr)
+    }
+
+    .review-photo-item {
       border: 1px solid var(--line);
-      cursor: pointer
+      background: #f8f5ef;
+      padding: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      cursor: pointer;
+      transition: border-color .2s
+    }
+
+    .review-photo-item:hover {
+      border-color: var(--wine)
+    }
+
+    .review-photo-item img {
+      display: block;
+      width: auto;
+      max-width: 100%;
+      height: auto;
+      max-height: 190px;
+      object-fit: contain
+    }
+
+    .review-photos.is-single .review-photo-item img {
+      max-height: 260px
     }
 
     .review-meta {
@@ -2413,7 +2438,7 @@
       'Classic Chapter': {
         label: '01 / THE ENTRY EDITION', title: 'The Classic Chapter', price: '₹499*', summary: 'A refined print keepsake crafted around your personal stories and photographs.', cols: 3, items: [
           { name: 'Personalized magazine', img: 'classic-magazine.webp', desc: 'Custom-written and typeset print issue built from your real memories.' },
-          { name: 'Numbered Chapter Card', img: 'chapter-card.webp', desc: 'Archival keepsake card stamped with your edition volume number.' },
+          { name: 'Greeting Card', img: 'greeting-card.webp', desc: 'Archival keepsake card stamped with your edition volume number.' },
           { name: 'Digital edition', img: 'digital-edition.webp', desc: 'High-resolution digital issue ready to read and share anywhere.' }
         ]
       },
@@ -2427,11 +2452,11 @@
       },
       'Heirloom Box': {
         label: '03 / THE COLLECTOR\'S EDITION', title: 'The Heirloom Box', price: '₹1,299*', summary: 'Our complete collector keepsake boxed for generations to revisit.', cols: 3, items: [
-          { name: 'Long-form magazine', img: 'heirloom-magazine.webp', desc: 'Expanded multi-chapter volume with deeper interviews and curated spreads.' },
-          { name: 'Personal letter', img: 'personal-letter.webp', desc: 'A heartfelt dedication letter written from the voices that matter most.' },
-          { name: 'Memory ticket', img: 'memory-ticket.webp', desc: 'Perforated archival stub marking your milestone date and location.' },
-          { name: 'Future envelope', img: 'future-envelope.webp', desc: 'Time-capsule envelope meant to be opened on a future milestone.' },
-          { name: 'Bookmark', img: 'bookmark.webp', desc: 'Heavyweight editorial keepsake bookmark finished in house tones.' },
+          { name: 'Long-form magazine', img: 'classic-magazine.webp', desc: 'Expanded multi-chapter volume with deeper interviews and curated spreads.' },
+          { name: 'Future envelope', img: 'personal-letter.webp', desc: 'A heartfelt dedication letter written from the voices that matter most.' },
+          { name: 'Greeting Card', img: 'greeting-card.webp', desc: 'Perforated archival stub marking your milestone date and location.' },
+          { name: 'Personal Letter', img: 'future-envelope.webp', desc: 'Time-capsule envelope meant to be opened on a future milestone.' },
+          { name: 'Bookmark', img: 'photo-strip.webp', desc: 'Heavyweight editorial keepsake bookmark finished in house tones.' },
           { name: 'Gift packaging', img: 'gift-packaging.webp', desc: 'Structured archival keepsake box designed to protect every piece.' }
         ]
       }

@@ -30,7 +30,7 @@ const paymentSchema = new mongoose.Schema(
     paymentScreenshot: {
       url: { type: String, required: true },
       publicId: { type: String, required: true },
-      storageType: { type: String, enum: ['cloudinary', 'local'], default: 'local' },
+      storageType: { type: String, enum: ['cloudinary', 'local', 'database'], default: 'local' },
       originalName: { type: String, default: '' },
     },
     amount: {

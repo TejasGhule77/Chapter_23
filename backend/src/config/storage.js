@@ -3,6 +3,8 @@ const fs = require('fs');
 const path = require('path');
 const cloudinary = require('cloudinary').v2;
 const config = require('./env');
+const Media = require('../models/Media');
+const { connectDatabase, mongoose } = require('./database');
 
 // Check if Cloudinary is configured
 const isCloudinaryConfigured = Boolean(
@@ -33,15 +35,28 @@ if (isCloudinaryConfigured) {
   });
   console.log('[Storage] Cloudinary initialized for photo storage.');
 } else {
-  console.log(`[Storage] Cloudinary credentials not detected; using local storage at ${ACTIVE_UPLOAD_DIR}`);
+  console.log(`[Storage] Cloudinary credentials not detected; using persistent database media storage (disk mirror: ${ACTIVE_UPLOAD_DIR})`);
+}
+
+function normalizeMimeType(mimetype, ext) {
+  const mime = String(mimetype || '').toLowerCase();
+  if (mime === 'image/jpg' || mime === 'image/pjpeg') return 'image/jpeg';
+  if (mime === 'image/jpeg' || mime === 'image/png' || mime === 'image/webp') return mime;
+  if (ext === '.png') return 'image/png';
+  if (ext === '.webp') return 'image/webp';
+  return 'image/jpeg';
 }
 
 /**
- * Upload a file to Cloudinary or save to local disk
+ * Upload a file to Cloudinary or persist in MongoDB Media collection
  * @param {Object} file - Multer file object
  * @param {String} folder - Subfolder name e.g. 'chapter23/orders'
  */
 async function uploadPhotoFile(file, folder = 'chapter23/orders') {
+  if (!file || !file.buffer) {
+    throw new Error('Invalid or empty image upload.');
+  }
+
   if (isCloudinaryConfigured) {
     return new Promise((resolve, reject) => {
       const uploadStream = cloudinary.uploader.upload_stream(
@@ -52,6 +67,9 @@ async function uploadPhotoFile(file, folder = 'chapter23/orders') {
         },
         (error, result) => {
           if (error) return reject(error);
+          if (!result || !result.secure_url) {
+            return reject(new Error('Cloudinary upload did not return a secure URL.'));
+          }
           resolve({
             url: result.secure_url,
             publicId: result.public_id,
@@ -62,25 +80,45 @@ async function uploadPhotoFile(file, folder = 'chapter23/orders') {
         }
       );
 
+      uploadStream.on('error', reject);
       uploadStream.end(file.buffer);
     });
   }
 
-  // Fallback: Local storage
-  if (!fs.existsSync(ACTIVE_UPLOAD_DIR)) {
-    fs.mkdirSync(ACTIVE_UPLOAD_DIR, { recursive: true });
-  }
-  const ext = path.extname(file.originalname || '.jpg').toLowerCase() || '.jpg';
+  // Persistent fallback: MongoDB Media collection (+ local disk in non-serverless environments)
+  const rawExt = path.extname(file.originalname || '').toLowerCase();
+  const ext = ['.jpg', '.jpeg', '.png', '.webp'].includes(rawExt) ? rawExt : '.jpg';
+  const mimeType = normalizeMimeType(file.mimetype, ext);
   const filename = `c23_${Date.now()}_${Math.random().toString(36).substring(2, 9)}${ext}`;
-  const filepath = path.join(ACTIVE_UPLOAD_DIR, filename);
 
-  fs.writeFileSync(filepath, file.buffer);
+  if (mongoose.connection.readyState !== 1) {
+    await connectDatabase();
+  }
+
+  await Media.create({
+    publicId: filename,
+    mimeType,
+    size: file.size || file.buffer.length,
+    folder,
+    data: file.buffer,
+  });
+
+  if (!process.env.VERCEL) {
+    try {
+      if (!fs.existsSync(ACTIVE_UPLOAD_DIR)) {
+        fs.mkdirSync(ACTIVE_UPLOAD_DIR, { recursive: true });
+      }
+      fs.writeFileSync(path.join(ACTIVE_UPLOAD_DIR, filename), file.buffer);
+    } catch (diskErr) {
+      console.warn('[Storage] Local disk mirror failed (database copy saved):', diskErr.message);
+    }
+  }
 
   return {
-    url: `/uploads/${filename}`,
+    url: `/api/media/${filename}`,
     publicId: filename,
-    storageType: 'local',
-    bytes: file.size,
+    storageType: 'database',
+    bytes: file.size || file.buffer.length,
     format: ext.replace('.', ''),
   };
 }
@@ -101,7 +139,15 @@ async function deletePhotoFile(publicId, storageType = 'local') {
     }
   }
 
-  // Local storage deletion
+  // Database & local storage deletion
+  try {
+    if (mongoose.connection.readyState === 1) {
+      await Media.deleteOne({ publicId });
+    }
+  } catch (err) {
+    console.error('[Storage] Error deleting media from database:', err.message);
+  }
+
   try {
     const filepath = path.join(ACTIVE_UPLOAD_DIR, publicId);
     if (fs.existsSync(filepath)) {

@@ -20,6 +20,7 @@ const adminRoutes = require('./routes/adminRoutes');
 const productRoutes = require('./routes/productRoutes');
 const reviewRoutes = require('./routes/reviewRoutes');
 const paymentRoutes = require('./routes/paymentRoutes');
+const mediaRoutes = require('./routes/mediaRoutes');
 
 const app = express();
 
@@ -67,8 +68,31 @@ app.use(express.json({ limit: '20mb' }));
 app.use(express.urlencoded({ extended: true, limit: '20mb' }));
 app.use(cookieParser());
 
-// Static file serving for locally stored uploads
+// Static file serving for locally stored uploads (with database fallback)
 app.use('/uploads', express.static(ACTIVE_UPLOAD_DIR));
+app.use('/uploads', async (req, res, next) => {
+  if (req.method !== 'GET') return next();
+  const id = path.basename(String(req.path || '').replace(/^\/+/, ''));
+  if (!id) return next();
+  try {
+    await connectDatabase();
+    const Media = require('./models/Media');
+    const media = await Media.findOne({ publicId: id }).select('mimeType data');
+    if (media && media.data) {
+      const buf = Buffer.isBuffer(media.data) ? media.data : Buffer.from(media.data);
+      res.set({
+        'Content-Type': media.mimeType || 'image/jpeg',
+        'Content-Length': String(buf.length),
+        'Cache-Control': 'public, max-age=31536000, immutable',
+        'Cross-Origin-Resource-Policy': 'cross-origin',
+      });
+      return res.status(200).send(buf);
+    }
+  } catch (err) {
+    console.warn('[Uploads Fallback Error]', err.message);
+  }
+  return res.status(404).json({ success: false, message: 'Uploaded file not found' });
+});
 
 // Serve frontend statically if hosted together in production
 app.use(express.static(path.join(__dirname, '../../')));
@@ -156,6 +180,7 @@ app.use('/api/admin', adminRoutes);
 app.use('/api/products', productRoutes);
 app.use('/api/reviews', reviewRoutes);
 app.use('/api/payments', paymentRoutes);
+app.use('/api/media', mediaRoutes);
 app.use('/api/photos', photoRoutes);
 app.use('/api', photoRoutes); // Direct routes like /api/orders/:id/photos (kept last)
 

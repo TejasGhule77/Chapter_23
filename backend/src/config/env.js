@@ -4,6 +4,14 @@ const dotenv = require('dotenv');
 // Load .env from backend directory
 dotenv.config({ path: path.join(__dirname, '../../.env') });
 
+function cleanEnv(val) {
+  let s = String(val || '').trim();
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    s = s.slice(1, -1).trim();
+  }
+  return s;
+}
+
 const config = {
   NODE_ENV: process.env.NODE_ENV || 'development',
   PORT: parseInt(process.env.PORT, 10) || 5000,
@@ -33,10 +41,10 @@ const config = {
   EMAIL_PASS: process.env.EMAIL_PASS || '',
   EMAIL_FROM: process.env.EMAIL_FROM || 'Chapter 23 <no-reply@chapter23memoryhouse.com>',
 
-  // Cloudinary Configuration (Optional, falls back to local disk storage)
-  CLOUDINARY_CLOUD_NAME: process.env.CLOUDINARY_CLOUD_NAME || '',
-  CLOUDINARY_API_KEY: process.env.CLOUDINARY_API_KEY || '',
-  CLOUDINARY_API_SECRET: process.env.CLOUDINARY_API_SECRET || '',
+  // Cloudinary Configuration (Optional, falls back to persistent database storage)
+  CLOUDINARY_CLOUD_NAME: cleanEnv(process.env.CLOUDINARY_CLOUD_NAME),
+  CLOUDINARY_API_KEY: cleanEnv(process.env.CLOUDINARY_API_KEY),
+  CLOUDINARY_API_SECRET: cleanEnv(process.env.CLOUDINARY_API_SECRET),
 
   // File Upload Configuration
   MAX_FILE_SIZE_MB: parseInt(process.env.MAX_FILE_SIZE_MB, 10) || 15,

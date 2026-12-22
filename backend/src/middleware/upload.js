@@ -5,6 +5,7 @@ const storage = multer.memoryStorage();
 
 const ALLOWED_MIME_TYPES = [
   'image/jpeg',
+  'image/pjpeg',
   'image/png',
   'image/webp',
   'image/jpg',

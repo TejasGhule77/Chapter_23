@@ -38,7 +38,7 @@ const photoSchema = new mongoose.Schema(
     },
     storageType: {
       type: String,
-      enum: ['cloudinary', 'local'],
+      enum: ['cloudinary', 'local', 'database'],
       default: 'local',
     },
     caption: {
